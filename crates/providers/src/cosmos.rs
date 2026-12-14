@@ -22,12 +22,9 @@ fn endpoint(res: &Resource) -> String {
     format!("{}://localhost:{}", scheme(res), port_prop(res, "main").unwrap_or(8081))
 }
 
-fn client() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .danger_accept_invalid_certs(true)
-        .timeout(Duration::from_secs(60))
-        .build()
-        .map_err(|e| Error::Provider(e.to_string()))
+fn client(res: &Resource) -> Result<reqwest::Client> {
+    let p = port_prop(res, "main").unwrap_or(8081);
+    net::client_via_localhost(&net::target(res, "cosmos", p, p), Duration::from_secs(60))
 }
 
 fn auth(verb: &str, rtype: &str, rlink: &str, date: &str) -> String {
@@ -57,7 +54,7 @@ async fn call(
 ) -> Result<Reply> {
     let date = chrono::Utc::now().format("%a, %d %b %Y %H:%M:%S GMT").to_string().to_lowercase();
     let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| Error::Invalid(e.to_string()))?;
-    let mut rb = client()?
+    let mut rb = client(res)?
         .request(m, format!("{}/{}", endpoint(res), path))
         .header("x-ms-date", &date)
         .header("x-ms-version", API_VERSION)
@@ -162,7 +159,9 @@ impl ServiceProvider for Cosmos {
         let h = port_prop(res, "health").unwrap_or(8080);
         let mut last = String::new();
         for _ in 0..90 {
-            match client()?.get(format!("http://127.0.0.1:{h}/ready")).send().await {
+            let (hh, hp) = net::target(res, "cosmos", h, 8080);
+            let c = reqwest::Client::builder().timeout(Duration::from_secs(10)).build().map_err(|e| Error::Provider(e.to_string()))?;
+            match c.get(format!("http://{hh}:{hp}/ready")).send().await {
                 Ok(r) if r.status().is_success() => return Ok(()),
                 Ok(r) => last = format!("status {}", r.status()),
                 Err(e) => last = e.to_string(),

@@ -15,8 +15,9 @@ const MAX_ROWS: usize = 1000;
 
 fn config(res: &Resource, database: Option<&str>) -> Config {
     let mut c = Config::new();
-    c.host("127.0.0.1");
-    c.port(port_prop(res, "main").unwrap_or(1433));
+    let (host, port) = net::target(res, "mssql", port_prop(res, "main").unwrap_or(1433), 1433);
+    c.host(host);
+    c.port(port);
     c.authentication(AuthMethod::sql_server("sa", res.secret_str("password").unwrap_or_default()));
     c.trust_cert();
     if let Some(d) = database {

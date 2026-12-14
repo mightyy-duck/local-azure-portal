@@ -15,12 +15,9 @@ fn port(res: &Resource) -> u16 {
     port_prop(res, "main").unwrap_or(8443)
 }
 
-fn http() -> Result<reqwest::Client> {
-    reqwest::Client::builder()
-        .danger_accept_invalid_certs(true) // Lowkey Vault uses a self-signed certificate
-        .timeout(Duration::from_secs(30))
-        .build()
-        .map_err(|e| Error::Provider(e.to_string()))
+fn http(res: &Resource) -> Result<reqwest::Client> {
+    let p = port(res);
+    net::client_via_localhost(&net::target(res, "lowkey", p, p), Duration::from_secs(30))
 }
 
 #[async_trait]
@@ -69,7 +66,7 @@ impl ServiceProvider for KeyVault {
     async fn post_start(&self, res: &Resource) -> Result<()> {
         let p = port(res);
         let base = format!("https://localhost:{p}");
-        let c = http()?;
+        let c = http(res)?;
         let mut last = String::new();
         for _ in 0..30 {
             match c.get(format!("{base}/management/vault")).send().await {
@@ -112,7 +109,7 @@ impl ServiceProvider for KeyVault {
             return Err(Error::NotFound(format!("data path '{}'", req.path)));
         }
         let method = reqwest::Method::from_bytes(req.method.as_bytes()).map_err(|e| Error::Invalid(e.to_string()))?;
-        let mut rb = http()?
+        let mut rb = http(res)?
             .request(method, format!("https://localhost:{}/{}", port(res), req.path))
             .header("Authorization", "Bearer local")
             .query(&[("api-version", API_VERSION)]);

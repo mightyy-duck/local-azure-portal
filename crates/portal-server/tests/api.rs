@@ -35,3 +35,23 @@ async fn catalog_lists_providers() {
     let (_, _, v) = a.call("GET", "/api/catalog", None).await;
     assert!(v["value"].as_array().unwrap().iter().any(|p| p["resource_type"] == "Microsoft.Cache/redis"));
 }
+
+#[tokio::test]
+async fn arm_discovery_and_headers() {
+    let a = app();
+    let (code, h, v) = a.call("GET", &format!("/subscriptions/{SUB}/providers?api-version=2021-04-01"), None).await;
+    assert_eq!(code, 200);
+    assert!(h.contains_key("x-ms-request-id") && h.contains_key("x-ms-correlation-request-id"));
+    assert!(v["value"].as_array().unwrap().iter().any(|p| p["namespace"] == "Microsoft.Storage"));
+    let (code, _, v) = a.call("POST", &format!("/subscriptions/{SUB}/providers/microsoft.keyvault/register"), None).await;
+    assert_eq!((code, v["registrationState"].as_str()), (200, Some("Registered")));
+    let (code, _, _) = a.call("GET", &format!("/subscriptions/{SUB}/providers/Microsoft.Nope"), None).await;
+    assert_eq!(code, 404);
+    let (_, _, v) = a.call("GET", "/tenants", None).await;
+    assert_eq!(v["value"].as_array().unwrap().len(), 1);
+    let (code, _, v) = a.call("POST", "/some-tenant/oauth2/v2.0/token", None).await;
+    assert_eq!((code, v["token_type"].as_str()), (200, Some("Bearer")));
+    let (code, _, v) = a.call("GET", "/metadata/endpoints?api-version=2020-01-01", None).await;
+    assert_eq!(code, 200);
+    assert!(v["resourceManager"].as_str().unwrap().starts_with("http://"));
+}

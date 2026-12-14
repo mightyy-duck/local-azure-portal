@@ -13,9 +13,9 @@ fn account(res: &Resource) -> Result<Account> {
     Ok(Account {
         name: res.prop_str("accountName").unwrap_or(&res.name).to_string(),
         key: res.secret_str("accountKey").unwrap_or_default().to_string(),
-        blob_port: port_prop(res, "blob").ok_or_else(|| Error::Invalid("not provisioned".into()))?,
-        queue_port: port_prop(res, "queue").unwrap_or(0),
-        table_port: port_prop(res, "table").unwrap_or(0),
+        blob: net::target(res, "azurite", port_prop(res, "blob").ok_or_else(|| Error::Invalid("not provisioned".into()))?, 10000),
+        queue: net::target(res, "azurite", port_prop(res, "queue").unwrap_or(0), 10001),
+        table: net::target(res, "azurite", port_prop(res, "table").unwrap_or(0), 10002),
     })
 }
 

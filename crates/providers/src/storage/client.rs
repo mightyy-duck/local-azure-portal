@@ -11,9 +11,9 @@ pub const API_VERSION: &str = "2021-08-06";
 pub struct Account {
     pub name: String,
     pub key: String,
-    pub blob_port: u16,
-    pub queue_port: u16,
-    pub table_port: u16,
+    pub blob: (String, u16),
+    pub queue: (String, u16),
+    pub table: (String, u16),
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -29,11 +29,11 @@ pub struct Reply {
 }
 
 impl Account {
-    fn port(&self, s: Svc) -> u16 {
+    fn target(&self, s: Svc) -> &(String, u16) {
         match s {
-            Svc::Blob => self.blob_port,
-            Svc::Queue => self.queue_port,
-            Svc::Table => self.table_port,
+            Svc::Blob => &self.blob,
+            Svc::Queue => &self.queue,
+            Svc::Table => &self.table,
         }
     }
 
@@ -90,7 +90,8 @@ impl Account {
             xms.extend(headers.iter().filter(|(k, _)| k.to_ascii_lowercase().starts_with("x-ms-")).map(|(k, v)| (k.to_string(), v.clone())));
             self.sign_full(method, body.len(), content_type, &xms, &full_path, query)
         };
-        let url = format!("http://127.0.0.1:{}{}", self.port(s), full_path);
+        let t = self.target(s);
+        let url = format!("http://{}:{}{}", t.0, t.1, full_path);
         let client = reqwest::Client::new();
         let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| Error::Invalid(e.to_string()))?;
         let mut rb = client

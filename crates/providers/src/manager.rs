@@ -22,6 +22,15 @@ pub struct Manager {
     events: broadcast::Sender<Event>,
 }
 
+/// Where to probe for readiness: the provider's ready host port, mapped to the container that publishes it.
+fn ready_target(p: &dyn ServiceProvider, res: &Resource) -> Option<(String, u16)> {
+    let port = p.ready_port(res)?;
+    if !crate::net::in_docker() {
+        return Some(("127.0.0.1".into(), port));
+    }
+    p.containers(res).into_iter().find_map(|c| c.ports.iter().find(|(h, _)| *h == port).map(|(_, cp)| (c.name.clone(), *cp)))
+}
+
 fn docker_err(e: docker_driver::DockerError) -> Error {
     Error::Docker(e.to_string())
 }
@@ -152,9 +161,9 @@ impl Manager {
             self.emit("progress", id, json!({"message": format!("Starting {}", s.name)}));
             d.run(s).await.map_err(docker_err)?;
         }
-        if let Some(port) = provider.ready_port(&res) {
+        if let Some((host, port)) = ready_target(provider.as_ref(), &res) {
             self.emit("progress", id, json!({"message": "Waiting for service to accept connections"}));
-            docker_driver::wait_tcp(port, Duration::from_secs(180)).await.map_err(docker_err)?;
+            docker_driver::wait_tcp(&host, port, Duration::from_secs(180)).await.map_err(docker_err)?;
         }
         provider.post_start(&res).await?;
         Ok(())
@@ -192,8 +201,8 @@ impl Manager {
                     for s in &specs {
                         d.start(&s.name).await.map_err(docker_err)?;
                     }
-                    if let Some(p) = provider.ready_port(&res) {
-                        docker_driver::wait_tcp(p, Duration::from_secs(120)).await.map_err(docker_err)?;
+                    if let Some((h, p)) = ready_target(provider.as_ref(), &res) {
+                        docker_driver::wait_tcp(&h, p, Duration::from_secs(120)).await.map_err(docker_err)?;
                     }
                 }
                 "stop" => {
@@ -208,8 +217,8 @@ impl Manager {
                     for s in &specs {
                         d.start(&s.name).await.map_err(docker_err)?;
                     }
-                    if let Some(p) = provider.ready_port(&res) {
-                        docker_driver::wait_tcp(p, Duration::from_secs(120)).await.map_err(docker_err)?;
+                    if let Some((h, p)) = ready_target(provider.as_ref(), &res) {
+                        docker_driver::wait_tcp(&h, p, Duration::from_secs(120)).await.map_err(docker_err)?;
                     }
                 }
                 _ => return Err(Error::Invalid(format!("unknown action '{action}'"))),

@@ -26,6 +26,15 @@ pub fn router(m: S) -> Router {
         .route("/api/operations", get(operations))
         .route("/api/operations/{id}", get(operation))
         .route("/api/events", get(events))
+        // ARM discovery / auth surface used by az CLI, SDKs and Terraform
+        .route("/tenants", get(tenants))
+        .route("/providers", get(list_providers))
+        .route("/subscriptions/{sub}/providers", get(list_providers))
+        .route("/subscriptions/{sub}/providers/{ns}", get(get_provider))
+        .route("/subscriptions/{sub}/providers/{ns}/register", post(register_provider))
+        .route("/metadata/endpoints", get(metadata_endpoints))
+        .route("/{tenant}/oauth2/v2.0/token", post(token))
+        .route("/{tenant}/oauth2/token", post(token))
         .route("/api/environment/export", post(env_export))
         .route("/api/environment/import", post(env_import))
         // ARM-style API (path segments are normalised to lower case, see `normalize`)
@@ -48,6 +57,7 @@ pub fn router(m: S) -> Router {
             "/subscriptions/{sub}/resourcegroups/{rg}/providers/{ns}/{rtype}/{name}/data/{*rest}",
             axum::routing::any(data_plane),
         )
+        .layer(axum::middleware::from_fn(request_ids))
         .with_state(m)
 }
 
@@ -311,4 +321,69 @@ async fn env_import(State(m): State<S>, Json(q): Json<ImportReq>) -> ApiResult<J
     }
     let report = m.import_environment(&q.environment, q.passphrase.as_deref(), q.dry_run).await?;
     Ok(Json(json!({"items": report})))
+}
+
+/// ARM clients expect these headers on every response.
+async fn request_ids(req: Request, next: axum::middleware::Next) -> Response {
+    let id = uuid_like();
+    let mut resp = next.run(req).await;
+    if let Ok(v) = HeaderValue::from_str(&id) {
+        resp.headers_mut().insert("x-ms-request-id", v.clone());
+        resp.headers_mut().insert("x-ms-correlation-request-id", v);
+    }
+    resp
+}
+fn uuid_like() -> String {
+    let b: [u8; 16] = std::array::from_fn(|_| rand_byte());
+    format!("{:02x}{:02x}{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}-{:02x}{:02x}{:02x}{:02x}{:02x}{:02x}",
+        b[0],b[1],b[2],b[3],b[4],b[5],b[6],b[7],b[8],b[9],b[10],b[11],b[12],b[13],b[14],b[15])
+}
+fn rand_byte() -> u8 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static S: AtomicU64 = AtomicU64::new(0x9E3779B97F4A7C15);
+    let t = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(0);
+    let mut x = S.fetch_add(t | 1, Ordering::Relaxed) ^ t;
+    x ^= x << 13; x ^= x >> 7; x ^= x << 17;
+    (x >> 24) as u8
+}
+
+const TENANT_ID: &str = "00000000-0000-0000-0000-0000000000a1";
+
+async fn tenants() -> Json<Value> {
+    Json(json!({"value": [{"id": format!("/tenants/{TENANT_ID}"), "tenantId": TENANT_ID, "displayName": "Local tenant"}]}))
+}
+fn provider_docs(m: &Manager) -> Vec<Value> {
+    let mut by_ns: std::collections::BTreeMap<String, Vec<String>> = Default::default();
+    for c in m.catalog() {
+        if let Some((ns, t)) = c.resource_type.split_once('/') {
+            by_ns.entry(ns.to_string()).or_default().push(t.to_string());
+        }
+    }
+    by_ns.into_iter().map(|(ns, types)| json!({
+        "id": format!("/subscriptions/{SUBSCRIPTION_ID}/providers/{ns}"), "namespace": ns, "registrationState": "Registered",
+        "resourceTypes": types.iter().map(|t| json!({"resourceType": t, "locations": ["Local"], "apiVersions": ["2021-04-01", "2023-01-01"]})).collect::<Vec<_>>(),
+    })).collect()
+}
+async fn list_providers(State(m): State<S>) -> Json<Value> {
+    Json(json!({"value": provider_docs(&m)}))
+}
+async fn get_provider(State(m): State<S>, Path((sub, ns)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    check_sub(&sub)?;
+    provider_docs(&m).into_iter().find(|p| p["namespace"].as_str().map(|n| n.eq_ignore_ascii_case(&ns)).unwrap_or(false))
+        .map(Json).ok_or_else(|| Error::NotFound(format!("resource provider '{ns}'")).into())
+}
+async fn register_provider(State(m): State<S>, Path((sub, ns)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    get_provider(State(m), Path((sub, ns))).await
+}
+async fn metadata_endpoints(headers: axum::http::HeaderMap) -> Json<Value> {
+    let host = headers.get(header::HOST).and_then(|h| h.to_str().ok()).unwrap_or("localhost:8080");
+    let base = format!("http://{host}");
+    Json(json!({
+        "name": "LocalAzurePortal", "portal": base, "authentication": {"loginEndpoint": base, "audiences": [base], "tenant": TENANT_ID},
+        "resourceManager": base, "suffixes": {"keyVaultDns": "localhost", "storage": "localhost"},
+    }))
+}
+/// Fake OAuth token endpoint: the local portal does not authenticate, any client gets a bearer token.
+async fn token(Path(_tenant): Path<String>) -> Json<Value> {
+    Json(json!({"token_type": "Bearer", "expires_in": 86400, "ext_expires_in": 86400, "access_token": "local-azure-portal-token"}))
 }

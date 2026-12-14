@@ -13,6 +13,11 @@ async fn main() {
     let store = Arc::new(Store::open(&data.join("portal.db")).expect("open store"));
     let _ = store.put_group("default", portal_core::DEFAULT_LOCATION, &Default::default());
     let docker = DockerHost::connect().expect("docker client");
+    if providers::net::in_docker() {
+        if let Err(e) = docker.join_network_as_self().await {
+            tracing::warn!("could not join the resource network: {e}");
+        }
+    }
     let manager = Manager::new(store, docker, providers::registry());
     if let Err(e) = manager.reconcile().await {
         tracing::warn!("reconcile failed: {e}");

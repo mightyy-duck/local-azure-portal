@@ -63,6 +63,21 @@ impl DockerHost {
         Ok(v.arch.unwrap_or_default())
     }
 
+    /// When the portal runs in a container, join the resource network so it can reach siblings by name.
+    pub async fn join_network_as_self(&self) -> Result<()> {
+        let Ok(me) = std::env::var("HOSTNAME") else { return Ok(()) };
+        self.ensure_network().await?;
+        match self
+            .docker
+            .connect_network(NETWORK, bollard::models::NetworkConnectRequest { container: me, ..Default::default() })
+            .await
+        {
+            Ok(()) => Ok(()),
+            Err(bollard::errors::Error::DockerResponseServerError { status_code: 403, .. }) => Ok(()), // already connected
+            Err(e) => Err(e.into()),
+        }
+    }
+
     pub async fn ensure_network(&self) -> Result<()> {
         if self.docker.inspect_network(NETWORK, None).await.is_ok() {
             return Ok(());
@@ -218,11 +233,11 @@ pub fn free_port() -> u16 {
 /// Wait until a TCP port on 127.0.0.1 is served by the container. Docker's port proxy accepts
 /// connections before the service inside is up (then closes them), so after connecting we require
 /// the connection to stay open briefly (or the server to speak first).
-pub async fn wait_tcp(port: u16, timeout: Duration) -> Result<()> {
+pub async fn wait_tcp(host: &str, port: u16, timeout: Duration) -> Result<()> {
     use tokio::io::AsyncReadExt;
     let start = std::time::Instant::now();
     loop {
-        if let Ok(mut s) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
+        if let Ok(mut s) = tokio::net::TcpStream::connect((host, port)).await {
             let mut buf = [0u8; 1];
             match tokio::time::timeout(Duration::from_millis(400), s.read(&mut buf)).await {
                 Err(_) => return Ok(()),         // open and quiet: server waiting for a request
@@ -231,7 +246,7 @@ pub async fn wait_tcp(port: u16, timeout: Duration) -> Result<()> {
             }
         }
         if start.elapsed() > timeout {
-            return Err(DockerError::Timeout(format!("port {port} not ready after {timeout:?}")));
+            return Err(DockerError::Timeout(format!("{host}:{port} not ready after {timeout:?}")));
         }
         tokio::time::sleep(Duration::from_millis(500)).await;
     }
