@@ -32,6 +32,8 @@ export default function CosmosExplorer({ resource: r }: { resource: Resource }) 
 
   const dbs = useQuery({ queryKey: ['cdb', r.id], queryFn: () => dataCall<{ id: string }[]>(r, 'databases') })
   const colls = useQuery({ queryKey: ['ccoll', r.id, db], enabled: !!db, queryFn: () => dataCall<Coll[]>(r, `databases/${db}/containers`) })
+  // open the first database automatically so containers are visible straight away
+  if (!db && dbs.data?.length) setTimeout(() => setDb(dbs.data![0].id), 0)
   const base = db && coll ? `databases/${db}/containers/${coll.id}` : ''
 
   const runQuery = useMutation({
@@ -80,7 +82,7 @@ export default function CosmosExplorer({ resource: r }: { resource: Resource }) 
         {(dbs.data ?? []).map(d => (
           <div key={d.id}>
             <div onClick={() => { setDb(d.id); setColl(undefined); setItems([]) }} style={{ display: 'flex', justifyContent: 'space-between', cursor: 'pointer', fontWeight: db === d.id ? 600 : 400 }}>
-              <span>▸ {d.id}</span>
+              <span>{db === d.id ? '▾' : '▸'} {d.id}</span>
               <Button size="small" appearance="subtle" icon={<Delete20Regular />} aria-label={`Delete database ${d.id}`}
                 onClick={e => { e.stopPropagation(); if (confirm(`Delete database ${d.id}?`)) delDb.mutate(d.id) }} />
             </div>
