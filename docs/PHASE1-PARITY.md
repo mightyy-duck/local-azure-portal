@@ -10,13 +10,13 @@ Method: compared each service's blade against Microsoft Learn docs for the real 
 | **Key Vault** | Secrets/Keys/Certificates list, versions, enable/disable, set expiry/activation, tags, deleted (soft-delete) + recover/purge, access policies/RBAC, networking | Secrets/Keys/Certificates: list, create, versions, reveal value, new version, delete, key detail, certificate create (self-signed); vault URI copy | enable/disable toggle, expiry date editing, deleted items + recover/purge (Lowkey supports it), import cert, key operations (encrypt/sign), access policies (emulator accepts any token) |
 | **Cosmos DB** | Data Explorer (items, queries, new container, scale & settings, stored procs), Keys (URI, primary/secondary, conn strings), Containers/Throughput | The emulator's own Data Explorer embedded (via same-origin proxy), URI + well-known key + connection string, explorer link | read-only keys, throughput/autoscale settings are emulator-defined, Mongo/Cassandra/Table/Gremlin APIs not offered (vNext = NoSQL only) |
 | **SQL** | Server + databases, Query editor, firewall rules, connection strings (ADO.NET/JDBC/ODBC/PHP), failover, backups, Entra admin | Server with SQL Server 2022 container, Query editor (run T-SQL, results grid, database picker, create/drop database, object tree), connection strings (ADO.NET/JDBC/sqlcmd), login `sa` | ODBC string, backup/restore, firewall (n/a locally) |
-| **Redis** | Overview (name, endpoint, tier, metrics: memory, server load), Access keys, Scale, Console, Metrics, Private endpoints | Overview, Connection (host, password, redis-url, StackExchange string) | **No data blade at all**: Console + key browser; metrics (memory/ops) charts |
+| **Redis** | Overview (name, endpoint, tier, metrics: memory, server load), Access keys, Scale, Console, Metrics, Private endpoints | Overview, Connection (host, password, redis-url, StackExchange string), **Console & data blade (added 2026-12-14)**: key browser (SCAN filter, type/TTL, hash/list/set/zset/stream/string values, add/delete), console (quotes, history, admin commands blocked like Azure), live metrics from INFO | scale/tier (n/a), metrics history charts (only live values), non-string key editing outside the console |
 
 ## Test status
 See the end of this file for the latest full-suite run.
 
 ## Priority gaps to close for "Phase 1 complete"
-1. Redis console/key browser blade (biggest hole - every other service has a data blade).
+1. ~~Redis console/key browser blade~~ DONE (e2e-tested through the API, vitest for the console parser, clicked through in the browser).
 2. Key Vault enable/disable + expiry + deleted items recover/purge.
 3. Storage: key2/rotate, SAS generator, blob properties.
 4. SQL: ODBC connection string, backup/restore.

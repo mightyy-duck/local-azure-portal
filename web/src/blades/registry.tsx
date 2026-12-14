@@ -12,6 +12,9 @@ export const providerBlades: Record<string, BladeDef[]> = {
   'microsoft.documentdb/databaseaccounts': [
     { key: 'msexplorer', title: 'Data Explorer', component: lazy(() => import('./CosmosEmulatorExplorer')) },
   ],
+  'microsoft.cache/redis': [
+    { key: 'explorer', title: 'Console & data', component: lazy(() => import('./RedisExplorer')) },
+  ],
   'microsoft.sql/servers': [
     { key: 'query', title: 'Query editor', component: lazy(() => import('./SqlEditor')) },
   ],

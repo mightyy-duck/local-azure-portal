@@ -1,6 +1,7 @@
 //! Service providers: each one describes containers + connection info; `Manager` runs the lifecycle.
 pub mod manager;
 pub mod net;
+pub mod resp;
 pub mod cosmos;
 pub mod environment;
 pub mod keyvault;

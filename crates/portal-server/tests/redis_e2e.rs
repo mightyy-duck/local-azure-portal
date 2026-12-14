@@ -32,6 +32,28 @@ async fn redis_lifecycle() {
     let reply = String::from_utf8_lossy(&buf[..n]).to_string();
     assert!(reply.contains("+OK"), "reply: {reply}");
 
+    // data plane: console, key browser, key CRUD, info
+    let (code, _, v) = a.call("POST", &format!("{url}/data/command"), Some(json!({"args": ["HSET", "user:1", "name", "Ada"]}))).await;
+    assert_eq!(code, 200, "{v}");
+    let (_, _, v) = a.call("PUT", &format!("{url}/data/key"), Some(json!({"name": "greeting", "value": "hello", "ttl": 600}))).await;
+    assert_eq!(v["ok"], true, "{v}");
+    let (_, _, v) = a.call("GET", &format!("{url}/data/keys?match=*"), None).await;
+    let names: Vec<&str> = v["keys"].as_array().unwrap().iter().map(|k| k["key"].as_str().unwrap()).collect();
+    assert!(names.contains(&"greeting") && names.contains(&"user:1"), "{v}");
+    let (_, _, v) = a.call("GET", &format!("{url}/data/key?name=user:1"), None).await;
+    assert_eq!(v["type"], "hash", "{v}");
+    assert_eq!(v["value"], json!(["name", "Ada"]), "{v}");
+    let (_, _, v) = a.call("GET", &format!("{url}/data/key?name=greeting"), None).await;
+    assert!(v["ttl"].as_i64().unwrap() > 0, "{v}");
+    let (_, _, v) = a.call("POST", &format!("{url}/data/command"), Some(json!({"args": ["SHUTDOWN"]}))).await;
+    assert!(v["error"].as_str().unwrap().contains("not available"), "{v}");
+    let (_, _, v) = a.call("POST", &format!("{url}/data/command"), Some(json!({"args": ["NOPE"]}))).await;
+    assert!(v["error"].as_str().is_some(), "{v}");
+    let (_, _, v) = a.call("GET", &format!("{url}/data/info"), None).await;
+    assert!(v["redis_version"].is_string() && v["dbsize"].as_i64().unwrap() >= 2, "{v}");
+    let (_, _, v) = a.call("DELETE", &format!("{url}/data/key?name=greeting"), None).await;
+    assert_eq!(v["deleted"], 1, "{v}");
+
     // stop / start
     let (code, _, v) = a.call("POST", &format!("{url}/stop"), None).await;
     assert_eq!(code, 200, "{v}");

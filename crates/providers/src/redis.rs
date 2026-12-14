@@ -1,7 +1,9 @@
 use crate::*;
 use docker_driver::{free_port, LABEL_RESOURCE};
 use portal_core::Error;
+use crate::resp::Conn;
 use serde_json::json;
+
 
 pub struct Redis;
 
@@ -66,5 +68,88 @@ impl ServiceProvider for Redis {
         c.connection_strings.insert("redis-url".into(), format!("redis://:{pw}@localhost:{port}"));
         c.connection_strings.insert("stackexchange".into(), format!("localhost:{port},password={pw},ssl=False"));
         c
+    }
+
+    async fn data(&self, res: &Resource, req: DataRequest) -> Result<DataResponse> {
+        let mut c = Conn::open(res).await?;
+        let q = |k: &str| req.query.get(k).cloned().unwrap_or_default();
+        match (req.method.as_str(), req.path.as_str()) {
+            // console: {"args": ["GET", "key"]}
+            ("POST", "command") => {
+                let body: Value = serde_json::from_slice(&req.body).map_err(|e| Error::Invalid(e.to_string()))?;
+                let args: Vec<String> = body["args"].as_array().ok_or_else(|| Error::Invalid("args must be an array".into()))?
+                    .iter().map(|v| v.as_str().map(String::from).unwrap_or_else(|| v.to_string())).collect();
+                let name = args.first().map(|a| a.to_ascii_lowercase()).ok_or_else(|| Error::Invalid("empty command".into()))?;
+                const BLOCKED: &[&str] = &["shutdown", "debug", "monitor", "subscribe", "psubscribe", "ssubscribe", "sync", "psync",
+                    "replicaof", "slaveof", "config", "module", "acl", "save", "bgsave", "bgrewriteaof", "client", "multi", "exec", "watch", "blpop", "brpop", "wait"];
+                if BLOCKED.contains(&name.as_str()) {
+                    return Ok(DataResponse::json(200, &json!({"error": format!("ERR '{}' is not available in the portal console", args[0])})));
+                }
+                Ok(DataResponse::json(200, &match c.raw(&args).await? {
+                    crate::resp::Reply::Val(v) => json!({"reply": v}),
+                    crate::resp::Reply::Err(e) => json!({"error": e}),
+                }))
+            }
+            // key browser: SCAN with type + ttl per key
+            ("GET", "keys") => {
+                let cursor = if q("cursor").is_empty() { "0".into() } else { q("cursor") };
+                let pattern = if q("match").is_empty() { "*".into() } else { q("match") };
+                let r = c.cmd(&["SCAN", &cursor, "MATCH", &pattern, "COUNT", "200"]).await?;
+                let next = r[0].as_str().unwrap_or("0").to_string();
+                let mut keys = Vec::new();
+                for k in r[1].as_array().cloned().unwrap_or_default().iter().take(200) {
+                    let k = k.as_str().unwrap_or_default();
+                    let t = c.cmd(&["TYPE", k]).await?;
+                    let ttl = c.cmd(&["TTL", k]).await?;
+                    keys.push(json!({"key": k, "type": t, "ttl": ttl}));
+                }
+                let size = c.cmd(&["DBSIZE"]).await?;
+                Ok(DataResponse::json(200, &json!({"cursor": next, "keys": keys, "dbsize": size})))
+            }
+            ("GET", "key") => {
+                let k = q("name");
+                let t = c.cmd(&["TYPE", &k]).await?;
+                let ttl = c.cmd(&["TTL", &k]).await?;
+                let value = match t.as_str().unwrap_or("none") {
+                    "string" => c.cmd(&["GET", &k]).await?,
+                    "hash" => c.cmd(&["HGETALL", &k]).await?,
+                    "list" => c.cmd(&["LRANGE", &k, "0", "199"]).await?,
+                    "set" => c.cmd(&["SSCAN", &k, "0", "COUNT", "200"]).await?[1].clone(),
+                    "zset" => c.cmd(&["ZRANGE", &k, "0", "199", "WITHSCORES"]).await?,
+                    "stream" => c.cmd(&["XRANGE", &k, "-", "+", "COUNT", "100"]).await?,
+                    _ => return Err(Error::NotFound(format!("key '{k}'"))),
+                };
+                Ok(DataResponse::json(200, &json!({"key": k, "type": t, "ttl": ttl, "value": value})))
+            }
+            ("PUT", "key") => {
+                let b: Value = serde_json::from_slice(&req.body).map_err(|e| Error::Invalid(e.to_string()))?;
+                let (name, value) = (b["name"].as_str().unwrap_or_default(), b["value"].as_str().unwrap_or_default());
+                if name.is_empty() {
+                    return Err(Error::Invalid("key name is required".into()));
+                }
+                match b["ttl"].as_i64().filter(|t| *t > 0) {
+                    Some(t) => c.cmd(&["SET", name, value, "EX", &t.to_string()]).await?,
+                    None => c.cmd(&["SET", name, value]).await?,
+                };
+                Ok(DataResponse::json(200, &json!({"ok": true})))
+            }
+            ("DELETE", "key") => {
+                let n = c.cmd(&["DEL", &q("name")]).await?;
+                Ok(DataResponse::json(200, &json!({"deleted": n})))
+            }
+            ("GET", "info") => {
+                let text = c.cmd(&["INFO"]).await?;
+                let mut m = serde_json::Map::new();
+                for l in text.as_str().unwrap_or_default().lines() {
+                    if let Some((k, v)) = l.split_once(':') {
+                        m.insert(k.to_string(), json!(v.trim()));
+                    }
+                }
+                let size = c.cmd(&["DBSIZE"]).await?;
+                m.insert("dbsize".into(), size);
+                Ok(DataResponse::json(200, &Value::Object(m)))
+            }
+            _ => Err(Error::NotFound(format!("data path '{}'", req.path))),
+        }
     }
 }
