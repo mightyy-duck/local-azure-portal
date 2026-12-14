@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Text, tokens } from '@fluentui/react-components'
 import { apis } from '../api'
 import { SamplesCard } from './Samples'
+import { ServiceIcon } from '../icons'
 import { Card, PageHeader, resourceLink, StatusBadge, friendlyType } from '../ui'
 
 export function Home() {
@@ -17,9 +18,9 @@ export function Home() {
           <Text as="h2" size={500} weight="semibold">Create a resource</Text>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 8 }}>
             {catalog.data?.map(c => (
-              <Link key={c.resource_type} to="/create/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} style={{ textDecoration: 'none', color: 'inherit' }}>
+              <Link key={c.resource_type} to="/create/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} search={{ rg: '' }} style={{ textDecoration: 'none', color: 'inherit' }}>
                 <Card style={{ width: 150, textAlign: 'center' }}>
-                  <div style={{ fontSize: 28, fontWeight: 700, color: tokens.colorBrandForeground1 }}>{c.title[0]}</div>
+                  <div><ServiceIcon type={c.resource_type} size={40} /></div>
                   <Text>{c.title}</Text>
                 </Card>
               </Link>
@@ -32,7 +33,7 @@ export function Home() {
             {(res.data ?? []).length === 0 && <div style={{ padding: 16 }}><Text>No resources yet. Create one above.</Text></div>}
             {(res.data ?? []).slice(0, 8).map(r => (
               <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 16px', borderBottom: `1px solid ${tokens.colorNeutralStroke2}` }}>
-                <Link {...resourceLink(r.id)}>{r.name}</Link>
+                <span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><ServiceIcon type={r.type} /><Link {...resourceLink(r.id)}>{r.name}</Link></span>
                 <span style={{ display: 'flex', gap: 12 }}><Text>{friendlyType(r.type)}</Text><StatusBadge r={r} /></span>
               </div>
             ))}

@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { Link } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, DialogTrigger, Input,
@@ -6,6 +7,7 @@ import {
 } from '@fluentui/react-components'
 import { Add20Regular, Delete20Regular } from '@fluentui/react-icons'
 import { apis } from '../api'
+import { ServiceIcon } from '../icons'
 import { Card, Loading, PageHeader } from '../ui'
 
 export function Groups() {
@@ -40,7 +42,7 @@ export function Groups() {
             <TableBody>
               {(groups.data ?? []).map(g => (
                 <TableRow key={g.id}>
-                  <TableCell>{g.name}</TableCell><TableCell>{count(g.name)}</TableCell>
+                  <TableCell><ServiceIcon type="resourcegroup" /> <Link to="/group/$rg" params={{ rg: g.name }}>{g.name}</Link></TableCell><TableCell>{count(g.name)}</TableCell>
                   <TableCell><Button size="small" appearance="subtle" icon={<Delete20Regular />} aria-label={`Delete ${g.name}`} onClick={() => setConfirm(g.name)} /></TableCell>
                 </TableRow>
               ))}

@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Button, Input, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Text } from '@fluentui/react-components'
 import { Add20Regular, ArrowClockwise20Regular } from '@fluentui/react-icons'
 import { apis } from '../api'
+import { ServiceIcon } from '../icons'
 import { Card, friendlyType, Loading, PageHeader, resourceLink, StatusBadge } from '../ui'
 
 export function AllResources() {
@@ -19,7 +20,7 @@ export function AllResources() {
   return (
     <>
       <PageHeader title="All resources" actions={<>
-        <Button icon={<Add20Regular />} appearance="primary" onClick={() => nav({ to: '/create' })}>Create</Button>
+        <Button icon={<Add20Regular />} appearance="primary" onClick={() => nav({ to: '/create', search: { rg: '' } })}>Create</Button>
         <Button icon={<ArrowClockwise20Regular />} onClick={() => refetch()}>Refresh</Button>
       </>} />
       <div style={{ padding: '0 24px 24px', display: 'grid', gap: 12 }}>
@@ -33,7 +34,7 @@ export function AllResources() {
             <TableBody>
               {rows.map(r => (
                 <TableRow key={r.id}>
-                  <TableCell><Link {...resourceLink(r.id)}>{r.name}</Link></TableCell>
+                  <TableCell><ServiceIcon type={r.type} /> <Link {...resourceLink(r.id)}>{r.name}</Link></TableCell>
                   <TableCell>{friendlyType(r.type)}</TableCell>
                   <TableCell>{r.id.split('/')[4]}</TableCell>
                   <TableCell><StatusBadge r={r} /></TableCell>

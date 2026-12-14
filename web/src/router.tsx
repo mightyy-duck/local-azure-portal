@@ -4,14 +4,15 @@ import { Shell } from './Shell'
 const root = createRootRoute({ component: Shell })
 
 const home = createRoute({ getParentRoute: () => root, path: '/', component: lazyRouteComponent(() => import('./pages/Home'), 'Home') })
-const create = createRoute({ getParentRoute: () => root, path: '/create', component: lazyRouteComponent(() => import('./pages/Marketplace'), 'Marketplace') })
-const wizard = createRoute({ getParentRoute: () => root, path: '/create/$ns/$rtype', component: lazyRouteComponent(() => import('./pages/CreateWizard'), 'CreateWizard') })
+const create = createRoute({ getParentRoute: () => root, path: '/create', validateSearch: (s: Record<string, unknown>) => ({ rg: typeof s.rg === 'string' ? s.rg : '' }), component: lazyRouteComponent(() => import('./pages/Marketplace'), 'Marketplace') })
+const wizard = createRoute({ getParentRoute: () => root, path: '/create/$ns/$rtype', validateSearch: (s: Record<string, unknown>) => ({ rg: typeof s.rg === 'string' ? s.rg : '' }), component: lazyRouteComponent(() => import('./pages/CreateWizard'), 'CreateWizard') })
 const resources = createRoute({
   getParentRoute: () => root, path: '/resources',
   validateSearch: (s: Record<string, unknown>) => ({ q: typeof s.q === 'string' ? s.q : '' }),
   component: lazyRouteComponent(() => import('./pages/AllResources'), 'AllResources'),
 })
 const groups = createRoute({ getParentRoute: () => root, path: '/groups', component: lazyRouteComponent(() => import('./pages/Groups'), 'Groups') })
+const groupPage = createRoute({ getParentRoute: () => root, path: '/group/$rg', component: lazyRouteComponent(() => import('./pages/ResourceGroup'), 'ResourceGroup') })
 const activity = createRoute({ getParentRoute: () => root, path: '/activity', component: lazyRouteComponent(() => import('./pages/Activity'), 'Activity') })
 const environment = createRoute({ getParentRoute: () => root, path: '/environment', component: lazyRouteComponent(() => import('./pages/Environment'), 'Environment') })
 const resource = createRoute({
@@ -20,6 +21,6 @@ const resource = createRoute({
   component: lazyRouteComponent(() => import('./pages/ResourceBlade'), 'ResourceBlade'),
 })
 
-const tree = root.addChildren([home, create, wizard, resources, groups, activity, environment, resource])
+const tree = root.addChildren([home, create, wizard, resources, groups, groupPage, activity, environment, resource])
 export const router = createRouter({ routeTree: tree, defaultPreload: 'intent' })
 declare module '@tanstack/react-router' { interface Register { router: typeof router } }

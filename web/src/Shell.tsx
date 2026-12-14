@@ -7,11 +7,12 @@ import {
 } from '@fluentui/react-components'
 import {
   Alert24Regular, Add24Regular, AppsListDetail24Regular, Home24Regular, Navigation24Regular, Search20Regular,
-  WeatherMoon24Regular, WeatherSunny24Regular, FolderOpen24Regular, History24Regular, Dismiss16Regular, ArrowSync24Regular,
+  WeatherMoon24Regular, WeatherSunny24Regular, History24Regular, Dismiss16Regular, ArrowSync24Regular,
 } from '@fluentui/react-icons'
 import { apis } from './api'
 import { clearNotices, markAllRead, useNotices } from './events'
 import { toggleTheme, useTheme } from './theme'
+import { ServiceIcon } from './icons'
 
 const useStyles = makeStyles({
   root: { display: 'flex', flexDirection: 'column', height: '100vh', backgroundColor: tokens.colorNeutralBackground2 },
@@ -42,7 +43,7 @@ const NAV = [
   { to: '/', label: 'Home', icon: <Home24Regular /> },
   { to: '/create', label: 'Create a resource', icon: <Add24Regular /> },
   { to: '/resources', label: 'All resources', icon: <AppsListDetail24Regular /> },
-  { to: '/groups', label: 'Resource groups', icon: <FolderOpen24Regular /> },
+  { to: '/groups', label: 'Resource groups', icon: <ServiceIcon type="resourcegroup" size={24} /> },
   { to: '/activity', label: 'Activity log', icon: <History24Regular /> },
   { to: '/environment', label: 'Environment', icon: <ArrowSync24Regular /> },
 ]
@@ -112,8 +113,8 @@ export function Shell() {
           ))}
           <Text size={200} style={{ padding: '16px 16px 4px', display: 'block', color: tokens.colorNeutralForeground3 }}>Services</Text>
           {catalog.data?.map(c => (
-            <Link key={c.resource_type} to="/create/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} className={s.navItem}>
-              <span style={{ width: 24, textAlign: 'center', fontWeight: 700, color: tokens.colorBrandForeground1 }}>{c.title[0]}</span><span>{c.title}</span>
+            <Link key={c.resource_type} to="/create/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} search={{ rg: '' }} className={s.navItem}>
+              <ServiceIcon type={c.resource_type} size={24} /><span>{c.title}</span>
             </Link>
           ))}
         </nav>

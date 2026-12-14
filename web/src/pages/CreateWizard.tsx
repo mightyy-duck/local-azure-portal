@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { useNavigate, useParams } from '@tanstack/react-router'
+import { useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button, Checkbox, Field, Input, MessageBar, MessageBarBody, Select, Tab, TabList, Text, Dropdown, Option,
@@ -7,11 +7,13 @@ import {
 import { apis, SchemaProp } from '../api'
 import { notify } from '../events'
 import { Card, Loading, PageHeader } from '../ui'
+import { ServiceIcon } from '../icons'
 
 const STEPS = ['basics', 'config', 'tags', 'review'] as const
 
 export function CreateWizard() {
   const { ns, rtype } = useParams({ from: '/create/$ns/$rtype' })
+  const { rg: presetRg } = useSearch({ from: '/create/$ns/$rtype' })
   const type = `${ns}/${rtype}`
   const nav = useNavigate()
   const qc = useQueryClient()
@@ -20,7 +22,7 @@ export function CreateWizard() {
   const item = catalog.data?.find(c => c.resource_type.toLowerCase() === type.toLowerCase())
 
   const [step, setStep] = useState<(typeof STEPS)[number]>('basics')
-  const [rg, setRg] = useState('default')
+  const [rg, setRg] = useState(presetRg || 'default')
   const [newRg, setNewRg] = useState('')
   const [name, setName] = useState('')
   const [props, setProps] = useState<Record<string, unknown>>({})
@@ -53,6 +55,7 @@ export function CreateWizard() {
 
   return (
     <>
+      <div style={{ padding: '16px 24px 0' }}><ServiceIcon type={item.resource_type} size={40} /></div>
       <PageHeader title={`Create ${item.title}`} subtitle={item.description} />
       <div style={{ padding: '0 24px 24px', display: 'grid', gap: 16, maxWidth: 760 }}>
         <TabList selectedValue={step} onTabSelect={(_, d) => setStep(d.value as typeof step)}>

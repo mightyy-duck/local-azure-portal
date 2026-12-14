@@ -12,6 +12,7 @@ import { apis, parseId, Resource } from '../api'
 import { notify, useProgress } from '../events'
 import { Card, Loading, StatusBadge, friendlyType } from '../ui'
 import { providerBlades } from '../blades/registry'
+import { ServiceIcon } from '../icons'
 
 export function ResourceBlade() {
   const { rg, ns, rtype, name } = useParams({ from: '/resource/$rg/$ns/$rtype/$name' })
@@ -56,7 +57,7 @@ export function ResourceBlade() {
     <div style={{ display: 'flex', height: '100%' }}>
       <aside style={{ width: 200, flexShrink: 0, borderRight: `1px solid ${tokens.colorNeutralStroke2}`, background: tokens.colorNeutralBackground1, padding: '12px 0' }}>
         <div style={{ padding: '0 16px 12px' }}>
-          <Text weight="semibold" block>{r.name}</Text>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><ServiceIcon type={r.type} size={28} /><Text weight="semibold">{r.name}</Text></div>
           <Text size={200} style={{ color: tokens.colorNeutralForeground3 }}>{friendlyType(r.type)}</Text>
         </div>
         {tabs.map(t => (
@@ -68,6 +69,9 @@ export function ResourceBlade() {
         ))}
       </aside>
       <section style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>
+        <div style={{ padding: '8px 16px 0', background: tokens.colorNeutralBackground1, fontSize: 12 }}>
+          <Link to="/groups">Resource groups</Link> › <Link to="/group/$rg" params={{ rg }}>{rg}</Link> › <b>{r.name}</b>
+        </div>
         <div style={{ display: 'flex', gap: 8, padding: '8px 16px', background: tokens.colorNeutralBackground1, borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, flexWrap: 'wrap' }}>
           <Button appearance="subtle" icon={<Play20Regular />} disabled={busy || act.isPending || r.properties.powerState === 'Running'} onClick={() => act.mutate('start')}>Start</Button>
           <Button appearance="subtle" icon={<Stop20Regular />} disabled={busy || act.isPending || r.properties.powerState !== 'Running'} onClick={() => act.mutate('stop')}>Stop</Button>
