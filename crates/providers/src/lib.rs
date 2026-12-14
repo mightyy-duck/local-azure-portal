@@ -1,5 +1,6 @@
 //! Service providers: each one describes containers + connection info; `Manager` runs the lifecycle.
 pub mod manager;
+pub mod keyvault;
 pub mod redis;
 pub mod storage;
 
@@ -62,7 +63,7 @@ impl DataResponse {
 }
 
 pub fn registry() -> Vec<Arc<dyn ServiceProvider>> {
-    vec![Arc::new(redis::Redis), Arc::new(storage::Storage)]
+    vec![Arc::new(redis::Redis), Arc::new(storage::Storage), Arc::new(keyvault::KeyVault)]
 }
 
 /// Deterministic container name for a resource role, e.g. `lap-rg1-cache1-main`.

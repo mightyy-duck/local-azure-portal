@@ -9,6 +9,9 @@ export interface BladeDef {
 
 /** Provider specific blades by resource type (lower case). Add one entry per service explorer. */
 export const providerBlades: Record<string, BladeDef[]> = {
+  'microsoft.keyvault/vaults': [
+    { key: 'explorer', title: 'Secrets, keys & certificates', component: lazy(() => import('./KeyVaultExplorer')) },
+  ],
   'microsoft.storage/storageaccounts': [
     { key: 'explorer', title: 'Storage browser', component: lazy(() => import('./StorageExplorer')) },
   ],
