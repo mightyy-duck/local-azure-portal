@@ -23,5 +23,6 @@ export const providerBlades: Record<string, BladeDef[]> = {
   ],
   'microsoft.storage/storageaccounts': [
     { key: 'explorer', title: 'Storage browser', component: lazy(() => import('./StorageExplorer')) },
+    { key: 'sas', title: 'Shared access signature', component: lazy(() => import('./StorageSas')) },
   ],
 }

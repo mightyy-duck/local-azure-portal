@@ -1,10 +1,10 @@
-import { useRef, useState } from 'react'
+import { Fragment, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button, Input, MessageBar, MessageBarBody, Tab, TabList, Table, TableBody, TableCell, TableHeader, TableHeaderCell,
   TableRow, Text, Textarea, tokens,
 } from '@fluentui/react-components'
-import { Download, FileText, Folder, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { Download, FileText, Folder, Info, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { dataCall, dataUrl, Resource } from '../api'
 import { notify } from '../events'
 import { Card } from '../ui'
@@ -63,6 +63,7 @@ function Blobs({ r }: { r: Resource }) {
   const [container, setContainer] = useState<string>()
   const [prefix, setPrefix] = useState('')
   const [preview, setPreview] = useState<{ name: string; text: string } | null>(null)
+  const [propsOf, setPropsOf] = useState<string | null>(null)
   const file = useRef<HTMLInputElement>(null)
   const containers = useQuery({ queryKey: ['blobc', r.id], queryFn: () => dataCall<{ name: string }[]>(r, 'containers') })
   const blobs = useQuery({
@@ -96,6 +97,7 @@ function Blobs({ r }: { r: Resource }) {
             <input ref={file} type="file" hidden onChange={e => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = '' }} />
             <Button size="small" icon={<Upload />} onClick={() => file.current?.click()}>Upload</Button>
             <Button size="small" icon={<RefreshCw />} onClick={refresh}>Refresh</Button>
+            <AccessLevel r={r} container={container} />
           </Toolbar>
           <Card style={{ padding: 0 }}>
             <Table size="small" aria-label="Blobs">
@@ -112,6 +114,7 @@ function Blobs({ r }: { r: Resource }) {
                     <TableCell>{b.size?.toLocaleString()} B</TableCell><TableCell>{b.lastModified}</TableCell>
                     <TableCell>
                       <a href={dataUrl(r, `containers/${container}/blob?name=${encodeURIComponent(b.name)}`)} download={b.name.split('/').pop()}><Button size="small" appearance="subtle" icon={<Download />} aria-label={`Download ${b.name}`} /></a>
+                      <Button size="small" appearance="subtle" icon={<Info />} aria-label={`Properties of ${b.name}`} title="Properties and metadata" onClick={() => setPropsOf(b.name)} />
                       <Button size="small" appearance="subtle" icon={<Trash2 />} aria-label={`Delete ${b.name}`} onClick={() => confirm(`Delete ${b.name}?`) && delB.mutate(b.name)} />
                     </TableCell>
                   </TableRow>
@@ -120,10 +123,73 @@ function Blobs({ r }: { r: Resource }) {
             </Table>
             {blobs.data && blobs.data.blobs.length + blobs.data.prefixes.length === 0 && <div style={{ padding: 12 }}><Text>No blobs here.</Text></div>}
           </Card>
+          {propsOf && <BlobProps key={propsOf} r={r} container={container} name={propsOf} onClose={() => setPropsOf(null)} />}
           {preview && <Card><Text weight="semibold" block>{preview.name}</Text><pre style={{ maxHeight: 300, overflow: 'auto', fontSize: 12 }}>{preview.text}</pre></Card>}
         </>}
       </div>
     </div>
+  )
+}
+
+function AccessLevel({ r, container }: { r: Resource; container: string }) {
+  const qc = useQueryClient(); const onError = useErr()
+  const q = useQuery({ queryKey: ['access', r.id, container], queryFn: () => dataCall<{ access: string }>(r, `containers/${container}/access`) })
+  const set = useMutation({
+    mutationFn: (access: string) => dataCall(r, `containers/${container}/access`, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ access }) }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['access', r.id, container] }); notify('success', 'Access level updated') }, onError,
+  })
+  return (
+    <label style={{ display: 'inline-flex', gap: 6, alignItems: 'center', marginLeft: 'auto', fontSize: 12 }}>
+      Public access level
+      <select value={q.data?.access ?? 'private'} disabled={set.isPending} onChange={e => set.mutate(e.target.value)}>
+        <option value="private">Private (no anonymous access)</option>
+        <option value="blob">Blob (anonymous read for blobs)</option>
+        <option value="container">Container (anonymous read and list)</option>
+      </select>
+    </label>
+  )
+}
+
+interface BlobPropsData { contentType: string; size: number; etag: string; lastModified: string; blobType: string; accessTier: string; leaseState: string; cacheControl: string; contentEncoding: string; metadata: Record<string, string> }
+function BlobProps({ r, container, name, onClose }: { r: Resource; container: string; name: string; onClose: () => void }) {
+  const qc = useQueryClient(); const onError = useErr()
+  const q = useQuery({ queryKey: ['blobprops', r.id, container, name], queryFn: () => dataCall<BlobPropsData>(r, `containers/${container}/blob/properties?name=${encodeURIComponent(name)}`) })
+  const [form, setForm] = useState<{ contentType: string; cacheControl: string; meta: [string, string][] } | null>(null)
+  const f = form ?? (q.data ? { contentType: q.data.contentType, cacheControl: q.data.cacheControl, meta: Object.entries(q.data.metadata) as [string, string][] } : null)
+  const save = useMutation({
+    mutationFn: () => dataCall(r, `containers/${container}/blob/properties?name=${encodeURIComponent(name)}`, {
+      method: 'PUT', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ contentType: f!.contentType, cacheControl: f!.cacheControl, metadata: Object.fromEntries(f!.meta.filter(([k]) => k)) }),
+    }),
+    onSuccess: () => { notify('success', 'Properties saved'); setForm(null); qc.invalidateQueries({ queryKey: ['blobprops', r.id] }); qc.invalidateQueries({ queryKey: ['blobs', r.id] }) }, onError,
+  })
+  if (!q.data || !f) return <Card><Text>Loading properties…</Text></Card>
+  const d = q.data
+  const set = (patch: Partial<typeof f>) => setForm({ ...f, ...patch })
+  const ro: [string, string][] = [['Size', `${d.size.toLocaleString()} B`], ['Blob type', d.blobType], ['Access tier', d.accessTier || '—'], ['Lease state', d.leaseState || '—'], ['ETag', d.etag], ['Last modified', d.lastModified]]
+  return (
+    <Card style={{ display: 'grid', gap: 8 }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between' }}><Text weight="semibold">Properties: {name}</Text><Button size="small" onClick={onClose}>Close</Button></div>
+      <div style={{ display: 'grid', gridTemplateColumns: '140px 1fr', rowGap: 4 }}>
+        {ro.map(([k, v]) => <Fragment key={k}><Text style={{ color: tokens.colorNeutralForeground3 }}>{k}</Text><Text style={{ fontFamily: 'monospace' }}>{v}</Text></Fragment>)}
+      </div>
+      <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+        <Input style={{ flex: 1, minWidth: 200 }} value={f.contentType} onChange={(_, x) => set({ contentType: x.value })} placeholder="Content type" />
+        <Input style={{ flex: 1, minWidth: 200 }} value={f.cacheControl} onChange={(_, x) => set({ cacheControl: x.value })} placeholder="Cache-Control" />
+      </div>
+      <Text weight="semibold">Metadata</Text>
+      {f.meta.map(([k, v], i) => (
+        <div key={i} style={{ display: 'flex', gap: 8 }}>
+          <Input value={k} placeholder="name" onChange={(_, x) => set({ meta: f.meta.map((m, j) => (j === i ? [x.value, m[1]] : m)) as [string, string][] })} />
+          <Input style={{ flex: 1 }} value={v} placeholder="value" onChange={(_, x) => set({ meta: f.meta.map((m, j) => (j === i ? [m[0], x.value] : m)) as [string, string][] })} />
+          <Button icon={<Trash2 />} aria-label="Remove metadata" onClick={() => set({ meta: f.meta.filter((_, j) => j !== i) })} />
+        </div>
+      ))}
+      <div style={{ display: 'flex', gap: 8 }}>
+        <Button icon={<Plus />} onClick={() => set({ meta: [...f.meta, ['', '']] })}>Add metadata</Button>
+        <Button appearance="primary" disabled={save.isPending} onClick={() => save.mutate()}>Save</Button>
+      </div>
+    </Card>
   )
 }
 

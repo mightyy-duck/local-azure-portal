@@ -26,6 +26,14 @@ pub enum Svc {
 pub struct Reply {
     pub status: u16,
     pub body: Vec<u8>,
+    /// response headers, names lower-cased
+    pub headers: Vec<(String, String)>,
+}
+
+impl Reply {
+    pub fn header(&self, name: &str) -> Option<&str> {
+        self.headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
+    }
 }
 
 impl Account {
@@ -35,6 +43,11 @@ impl Account {
             Svc::Queue => &self.queue,
             Svc::Table => &self.table,
         }
+    }
+
+    /// Sign a string-to-sign with the account key (SAS generation).
+    pub fn sign(&self, sts: &str) -> String {
+        self.hmac(sts)
     }
 
     fn hmac(&self, sts: &str) -> String {
@@ -117,8 +130,9 @@ impl Account {
         }
         let resp = rb.body(body).send().await.map_err(|e| Error::Provider(format!("storage request failed: {e}")))?;
         let status = resp.status().as_u16();
+        let headers = resp.headers().iter().map(|(k, v)| (k.as_str().to_string(), v.to_str().unwrap_or_default().to_string())).collect();
         let body = resp.bytes().await.map_err(|e| Error::Provider(e.to_string()))?.to_vec();
-        Ok(Reply { status, body })
+        Ok(Reply { status, body, headers })
     }
 
     pub async fn ok(&self, s: Svc, method: &str, path: &str, query: &[(&str, String)], headers: &[(&str, String)], body: Vec<u8>, ct: &str) -> Result<Reply> {

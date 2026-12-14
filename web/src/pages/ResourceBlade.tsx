@@ -184,7 +184,7 @@ function Overview({ r }: { r: Resource }) {
   )
 }
 
-function CopyRow({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
+function CopyRow({ label, value, secret, extra }: { label: string; value: string; secret?: boolean; extra?: React.ReactNode }) {
   const [show, setShow] = useState(!secret)
   return (
     <Field label={label}>
@@ -192,13 +192,21 @@ function CopyRow({ label, value, secret }: { label: string; value: string; secre
         <Input readOnly value={value} type={show ? 'text' : 'password'} style={{ flex: 1, fontFamily: 'monospace' }} />
         {secret && <Button aria-label={show ? 'Hide' : 'Show'} icon={show ? <EyeOff /> : <Eye />} onClick={() => setShow(s => !s)} />}
         <Button aria-label={`Copy ${label}`} icon={<Copy />} onClick={() => { navigator.clipboard?.writeText(value); notify('info', 'Copied', label) }} />
+        {extra}
       </div>
     </Field>
   )
 }
 
 export function ConnectionBlade({ r, disabled }: { r: Resource; disabled: boolean }) {
+  const qc = useQueryClient()
   const { data, error, isLoading } = useQuery({ queryKey: ['connection', r.id.toLowerCase()], queryFn: () => apis.connection(r.id), enabled: !disabled })
+  const regen = useMutation({
+    mutationFn: (k: string) => apis.regenerateKey(r.id, k),
+    onSuccess: (c, k) => { qc.setQueryData(['connection', r.id.toLowerCase()], c); qc.invalidateQueries({ queryKey: ['resource', r.id.toLowerCase()] }); notify('success', `${k} regenerated`, 'The resource restarted to apply the new key. Anything using the old key must be updated.') },
+    onError: (e: Error, k) => notify('error', `Could not regenerate ${k}`, e.message),
+  })
+  const canRegenerate = r.type.toLowerCase() === 'microsoft.storage/storageaccounts'
   if (disabled) return <Text>Connection details are available once the resource is provisioned.</Text>
   if (isLoading) return <Loading />
   if (error || !data) return <MessageBar intent="error"><MessageBarBody>{(error as Error)?.message}</MessageBarBody></MessageBar>
@@ -206,7 +214,9 @@ export function ConnectionBlade({ r, disabled }: { r: Resource; disabled: boolea
     <Card>
       <div style={{ display: 'grid', gap: 8 }}>
         {Object.entries(data.endpoints).map(([k, v]) => <CopyRow key={k} label={`Endpoint: ${k}`} value={v} />)}
-        {Object.entries(data.keys).map(([k, v]) => <CopyRow key={k} label={`Key: ${k}`} value={v} secret />)}
+        {Object.entries(data.keys).map(([k, v]) => <CopyRow key={k} label={`Key: ${k}`} value={v} secret extra={canRegenerate && /^key\d$/.test(k) ? (
+          <Button disabled={regen.isPending} icon={<RefreshCw />} onClick={() => confirm(`Regenerate ${k}? The storage emulator restarts and apps using the old key stop working.`) && regen.mutate(k)}>{regen.isPending && regen.variables === k ? 'Regenerating…' : 'Regenerate'}</Button>) : undefined} />)}
+        {canRegenerate && !data.keys.key2 && <Button disabled={regen.isPending} onClick={() => regen.mutate('key2')}>Create second key (key2)</Button>}
         {Object.entries(data.connection_strings).map(([k, v]) => <CopyRow key={k} label={`Connection string: ${k}`} value={v} secret />)}
       </div>
     </Card>

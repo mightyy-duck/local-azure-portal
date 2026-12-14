@@ -38,6 +38,11 @@ pub trait ServiceProvider: Send + Sync {
 
     fn connection(&self, res: &Resource) -> ConnectionInfo;
 
+    /// Regenerate a named key (e.g. `key1`) in `res.secrets`. The manager recreates the containers afterwards.
+    fn rotate_secret(&self, _res: &mut Resource, _which: &str) -> Result<()> {
+        Err(portal_core::Error::Invalid("this resource type has no regenerable keys".into()))
+    }
+
     /// Data-plane calls used by the portal explorers (blob list, key vault secrets, SQL query, ...).
     async fn data(&self, _res: &Resource, _req: DataRequest) -> Result<DataResponse> {
         Err(portal_core::Error::Invalid("this resource type has no data plane".into()))

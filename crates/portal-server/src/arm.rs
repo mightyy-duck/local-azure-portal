@@ -238,16 +238,22 @@ async fn delete_res(
 async fn action(
     State(m): State<S>,
     Path((sub, rg, ns, rt, name, action)): Path<(String, String, String, String, String, String)>,
+    Query(q): Query<HashMap<String, String>>,
 ) -> ApiResult<Response> {
     check_sub(&sub)?;
     let id = rid(&sub, &rg, &ns, &rt, &name);
-    match action.as_str() {
+    match action.to_ascii_lowercase().as_str() {
+        "regeneratekey" => {
+            let which = q.get("keyName").cloned().unwrap_or_else(|| "key1".into());
+            m.regenerate_key(&id, &which).await?;
+            Ok(Json(json!(m.connection(&id)?)).into_response())
+        }
         "listkeys" | "listconnectionstrings" => {
             let c = m.connection(&id)?;
             Ok(Json(json!(c)).into_response())
         }
         "start" | "stop" | "restart" => {
-            let r = m.set_power(&id, &action).await?;
+            let r = m.set_power(&id, &action.to_ascii_lowercase()).await?;
             Ok(Json(res_json(&r)).into_response())
         }
         _ => Err(Error::Invalid(format!("unknown action '{action}'")).into()),

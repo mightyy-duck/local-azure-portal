@@ -314,6 +314,36 @@ impl Manager {
         Ok(res)
     }
 
+    /// Regenerate a key and recreate the containers (keys are baked into container env). Volumes are kept.
+    pub async fn regenerate_key(self: &Arc<Self>, id: &str, which: &str) -> Result<Resource> {
+        let mut res = self.store.get_resource(id)?;
+        let provider = self.provider(&res.rtype)?;
+        let was_running = res.properties.get("powerState").and_then(|v| v.as_str()) == Some("Running");
+        provider.rotate_secret(&mut res, which)?;
+        self.store.update_resource(&res)?;
+        let op = self.store.start_operation(id, &format!("regenerate {which}"))?;
+        let r: Result<()> = async {
+            let d = self.docker()?;
+            for s in provider.containers(&res).iter().rev() {
+                // graceful stop first: emulators like Azurite flush their metadata on SIGTERM, not on SIGKILL
+                d.stop(&s.name).await.map_err(docker_err)?;
+                d.remove(&s.name, false).await.map_err(docker_err)?;
+            }
+            self.provision(id).await?;
+            if !was_running {
+                for s in provider.containers(&res).iter().rev() {
+                    d.stop(&s.name).await.map_err(docker_err)?;
+                }
+            }
+            Ok(())
+        }
+        .await;
+        let _ = self.store.finish_operation(&op.id, r.is_ok(), &r.as_ref().err().map(|e| e.to_string()).unwrap_or_default());
+        r?;
+        self.emit("resource", id, json!({}));
+        self.store.get_resource(id)
+    }
+
     pub async fn delete_resource(self: &Arc<Self>, id: &str, delete_data: bool) -> Result<()> {
         let mut res = self.store.get_resource(id)?;
         let provider = self.provider(&res.rtype)?;

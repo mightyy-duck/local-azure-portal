@@ -9,6 +9,11 @@ use base64::{engine::general_purpose::STANDARD as B64, Engine};
 pub struct Storage;
 pub const TYPE: &str = "Microsoft.Storage/storageAccounts";
 
+fn new_key() -> String {
+    let key: Vec<u8> = (0..64).map(|_| rand::random::<u8>()).collect();
+    B64.encode(key)
+}
+
 fn account(res: &Resource) -> Result<Account> {
     Ok(Account {
         name: res.prop_str("accountName").unwrap_or(&res.name).to_string(),
@@ -42,6 +47,7 @@ impl ServiceProvider for Storage {
         res.set_prop("ports", json!({"blob": free_port(), "queue": free_port(), "table": free_port()}));
         let key: Vec<u8> = (0..64).map(|_| rand::random::<u8>()).collect();
         res.set_secret("accountKey", json!(B64.encode(key)));
+        res.set_secret("accountKey2", json!(new_key()));
         Ok(())
     }
 
@@ -50,7 +56,10 @@ impl ServiceProvider for Storage {
         vec![ContainerSpec {
             name: container_name(res, "azurite"),
             image: "mcr.microsoft.com/azure-storage/azurite".into(),
-            env: vec![("AZURITE_ACCOUNTS".into(), format!("{}:{}", res.name, key))],
+            env: vec![("AZURITE_ACCOUNTS".into(), match res.secret_str("accountKey2") {
+                Some(k2) if !k2.is_empty() => format!("{}:{}:{}", res.name, key, k2),
+                _ => format!("{}:{}", res.name, key),
+            })],
             cmd: Some(
                 ["azurite", "--blobHost", "0.0.0.0", "--queueHost", "0.0.0.0", "--tableHost", "0.0.0.0", "--location", "/data", "--loose", "--skipApiVersionCheck", "--disableProductStyleUrl"]
                     .iter().map(|s| s.to_string()).collect(),
@@ -81,11 +90,22 @@ impl ServiceProvider for Storage {
         c.endpoints.insert("table".into(), format!("http://127.0.0.1:{t}/{n}"));
         c.endpoints.insert("account name".into(), n.clone());
         c.keys.insert("key1".into(), key.into());
-        c.connection_strings.insert(
-            "connection string".into(),
-            format!("DefaultEndpointsProtocol=http;AccountName={n};AccountKey={key};BlobEndpoint=http://127.0.0.1:{b}/{n};QueueEndpoint=http://127.0.0.1:{q}/{n};TableEndpoint=http://127.0.0.1:{t}/{n};"),
-        );
+        let conn = |k: &str| format!("DefaultEndpointsProtocol=http;AccountName={n};AccountKey={k};BlobEndpoint=http://127.0.0.1:{b}/{n};QueueEndpoint=http://127.0.0.1:{q}/{n};TableEndpoint=http://127.0.0.1:{t}/{n};");
+        c.connection_strings.insert("connection string".into(), conn(key));
+        if let Some(k2) = res.secret_str("accountKey2").filter(|k| !k.is_empty()) {
+            c.keys.insert("key2".into(), k2.into());
+            c.connection_strings.insert("connection string (key2)".into(), conn(k2));
+        }
         c
+    }
+
+    fn rotate_secret(&self, res: &mut Resource, which: &str) -> Result<()> {
+        match which.to_ascii_lowercase().as_str() {
+            "key1" => res.set_secret("accountKey", json!(new_key())),
+            "key2" => res.set_secret("accountKey2", json!(new_key())),
+            other => return Err(Error::Invalid(format!("unknown key '{other}' (use key1 or key2)"))),
+        }
+        Ok(())
     }
 
     async fn data(&self, res: &Resource, req: DataRequest) -> Result<DataResponse> {
@@ -199,6 +219,88 @@ impl ServiceProvider for Storage {
                 let path = format!("/{}(PartitionKey='{}',RowKey='{}')", enc_path(t), q("pk").replace('\'', "''"), q("rk").replace('\'', "''"));
                 a.ok(Svc::Table, "DELETE", &path, &[], &[("If-Match", "*".into())], vec![], "").await?;
                 Ok(DataResponse::empty(204))
+            }
+            // ---------- blob properties / metadata, container access level ----------
+            (["containers", c, "blob", "properties"], "GET") => {
+                let r = a.ok(Svc::Blob, "HEAD", &format!("/{}/{}", enc_path(c), enc_path(&q("name"))), &[], &[], vec![], "").await?;
+                let h = |k: &str| r.header(k).unwrap_or_default().to_string();
+                let metadata: serde_json::Map<String, Value> = r.headers.iter()
+                    .filter_map(|(k, v)| k.strip_prefix("x-ms-meta-").map(|n| (n.to_string(), json!(v)))).collect();
+                Ok(DataResponse::json(200, &json!({
+                    "name": q("name"), "contentType": h("content-type"), "size": h("content-length").parse::<u64>().unwrap_or(0),
+                    "etag": h("etag"), "lastModified": h("last-modified"), "blobType": h("x-ms-blob-type"),
+                    "accessTier": h("x-ms-access-tier"), "leaseState": h("x-ms-lease-state"),
+                    "cacheControl": h("cache-control"), "contentEncoding": h("content-encoding"), "contentDisposition": h("content-disposition"),
+                    "metadata": metadata,
+                })))
+            }
+            (["containers", c, "blob", "properties"], "PUT") => {
+                let b: Value = serde_json::from_slice(&req.body).map_err(|e| Error::Invalid(e.to_string()))?;
+                let path = format!("/{}/{}", enc_path(c), enc_path(&q("name")));
+                let mut hdrs: Vec<(&str, String)> = Vec::new();
+                for (field, header) in [("contentType", "x-ms-blob-content-type"), ("cacheControl", "x-ms-blob-cache-control"),
+                    ("contentEncoding", "x-ms-blob-content-encoding"), ("contentDisposition", "x-ms-blob-content-disposition")] {
+                    if let Some(v) = b[field].as_str().filter(|v| !v.is_empty()) {
+                        hdrs.push((header, v.to_string()));
+                    }
+                }
+                a.ok(Svc::Blob, "PUT", &path, &[("comp", "properties".into())], &hdrs, vec![], "").await?;
+                if let Some(m) = b["metadata"].as_object() {
+                    let owned: Vec<(String, String)> = m.iter().map(|(k, v)| (format!("x-ms-meta-{k}"), v.as_str().unwrap_or_default().to_string())).collect();
+                    let hs: Vec<(&str, String)> = owned.iter().map(|(k, v)| (k.as_str(), v.clone())).collect();
+                    a.ok(Svc::Blob, "PUT", &path, &[("comp", "metadata".into())], &hs, vec![], "").await?;
+                }
+                Ok(DataResponse::json(200, &json!({"ok": true})))
+            }
+            (["containers", c, "access"], "GET") => {
+                let r = a.ok(Svc::Blob, "GET", &format!("/{}", enc_path(c)), &[("restype", "container".into()), ("comp", "acl".into())], &[], vec![], "").await?;
+                let lvl = r.header("x-ms-blob-public-access").unwrap_or("private");
+                Ok(DataResponse::json(200, &json!({"access": lvl})))
+            }
+            (["containers", c, "access"], "PUT") => {
+                let b: Value = serde_json::from_slice(&req.body).map_err(|e| Error::Invalid(e.to_string()))?;
+                let lvl = b["access"].as_str().unwrap_or("private");
+                let hdrs: Vec<(&str, String)> = match lvl {
+                    "private" => vec![],
+                    "blob" | "container" => vec![("x-ms-blob-public-access", lvl.to_string())],
+                    other => return Err(Error::Invalid(format!("unknown access level '{other}'"))),
+                };
+                a.ok(Svc::Blob, "PUT", &format!("/{}", enc_path(c)), &[("restype", "container".into()), ("comp", "acl".into())], &hdrs, vec![], "").await?;
+                Ok(DataResponse::json(200, &json!({"access": lvl})))
+            }
+            // ---------- account SAS generator ----------
+            (["sas"], "POST") => {
+                let b: Value = serde_json::from_slice(&req.body).map_err(|e| Error::Invalid(e.to_string()))?;
+                let key = match b["key"].as_str().unwrap_or("key1") {
+                    "key2" => res.secret_str("accountKey2").filter(|k| !k.is_empty()).ok_or_else(|| Error::Invalid("key2 does not exist yet; regenerate it first".into()))?.to_string(),
+                    _ => a.key.clone(),
+                };
+                let services = b["services"].as_str().unwrap_or("b");
+                let rtypes = b["resourceTypes"].as_str().unwrap_or("sco");
+                let perms = b["permissions"].as_str().unwrap_or("rl");
+                let protocol = b["protocol"].as_str().unwrap_or("https,http");
+                let ip = b["ip"].as_str().unwrap_or("");
+                let fmt = |t: chrono::DateTime<chrono::Utc>| t.format("%Y-%m-%dT%H:%M:%SZ").to_string();
+                let start = b["start"].as_str().unwrap_or("").to_string();
+                let expiry = match b["expiry"].as_str().filter(|e| !e.is_empty()) {
+                    Some(e) => e.to_string(),
+                    None => fmt(chrono::Utc::now() + chrono::Duration::hours(b["expiryHours"].as_i64().unwrap_or(24))),
+                };
+                let sv = API_VERSION;
+                let sts = format!("{}\n{perms}\n{services}\n{rtypes}\n{start}\n{expiry}\n{ip}\n{protocol}\n{sv}\n\n", a.name);
+                let sig = Account { key, ..a.clone() }.sign(&sts);
+                let mut token = format!("sv={sv}&ss={services}&srt={rtypes}&sp={perms}&se={}", urlencoding::encode(&expiry));
+                if !start.is_empty() { token.push_str(&format!("&st={}", urlencoding::encode(&start))); }
+                if !ip.is_empty() { token.push_str(&format!("&sip={ip}")); }
+                token.push_str(&format!("&spr={}&sig={}", urlencoding::encode(protocol), urlencoding::encode(&sig)));
+                let ep = |k: &str| self.connection(res).endpoints.get(k).cloned().unwrap_or_default();
+                Ok(DataResponse::json(200, &json!({
+                    "sasToken": format!("?{token}"),
+                    "blobServiceSasUrl": format!("{}?{token}", ep("blob")),
+                    "queueServiceSasUrl": format!("{}?{token}", ep("queue")),
+                    "tableServiceSasUrl": format!("{}?{token}", ep("table")),
+                    "expiry": expiry,
+                })))
             }
             _ => Err(Error::NotFound(format!("data path '{}'", req.path))),
         }

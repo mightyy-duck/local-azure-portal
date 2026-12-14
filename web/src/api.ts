@@ -81,6 +81,7 @@ export const apis = {
   },
   deleteResource: (id: string) => api(id, { method: 'DELETE' }),
   action: (id: string, action: 'start' | 'stop' | 'restart') => api<Resource>(`${id}/${action}`, { method: 'POST' }),
+  regenerateKey: (id: string, keyName: string) => api<Connection>(`${id}/regenerateKey?keyName=${encodeURIComponent(keyName)}`, { method: 'POST' }),
   connection: (id: string) => api<Connection>(`${id}/listKeys`, { method: 'POST' }),
   logs: (id: string) => api<string>(`${id}/logs?tail=300`),
   operations: () => api<{ value: Operation[] }>('/api/operations').then(r => r.value),
