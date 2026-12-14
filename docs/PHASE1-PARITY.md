@@ -30,3 +30,8 @@ Fixed during this run:
 - redis_e2e was flaky (Docker Desktop's port proxy keeps accepting for a moment after a container stops): the test now waits for the port to close.
 - samples_e2e collided with a real portal's `samples` group (same container/volume names). Names now take `PORTAL_NAME_PREFIX` (default `lap`); tests use `laptest`.
 Not covered by automated tests: browser flows for SQL Query editor, Environment page, embedded Cosmos explorer, idle auto-stop (checked by hand), ARM compatibility with az/SDK/Terraform.
+
+## Phase 2 progress
+| Service | Status |
+|---|---|
+| Functions | Provider + blades done and e2e-tested (create, code in volume, HTTP invoke, queue trigger via Azurite, app settings, zip deploy, logs). Gaps: invocation history, function keys UI, Monaco editor, timer "run now" UX, auto-link storage in wizard. |

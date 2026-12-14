@@ -25,4 +25,9 @@ export const providerBlades: Record<string, BladeDef[]> = {
     { key: 'explorer', title: 'Storage browser', component: lazy(() => import('./StorageExplorer')) },
     { key: 'sas', title: 'Shared access signature', component: lazy(() => import('./StorageSas')) },
   ],
+  'microsoft.web/sites': [
+    { key: 'functions', title: 'Functions', component: lazy(() => import('./FunctionsList')) },
+    { key: 'code', title: 'Code & deploy', component: lazy(() => import('./FunctionsCode')) },
+    { key: 'config', title: 'Configuration', component: lazy(() => import('./FunctionsConfig')) },
+  ],
 }

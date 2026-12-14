@@ -92,6 +92,10 @@ impl ServiceProvider for Storage {
         c.keys.insert("key1".into(), key.into());
         let conn = |k: &str| format!("DefaultEndpointsProtocol=http;AccountName={n};AccountKey={k};BlobEndpoint=http://127.0.0.1:{b}/{n};QueueEndpoint=http://127.0.0.1:{q}/{n};TableEndpoint=http://127.0.0.1:{t}/{n};");
         c.connection_strings.insert("connection string".into(), conn(key));
+        // for other containers on the portal network (e.g. a Function App's AzureWebJobsStorage)
+        let h = container_name(res, "azurite");
+        c.connection_strings.insert("connection string (internal, for containers)".into(), format!(
+            "DefaultEndpointsProtocol=http;AccountName={n};AccountKey={key};BlobEndpoint=http://{h}:10000/{n};QueueEndpoint=http://{h}:10001/{n};TableEndpoint=http://{h}:10002/{n};"));
         if let Some(k2) = res.secret_str("accountKey2").filter(|k| !k.is_empty()) {
             c.keys.insert("key2".into(), k2.into());
             c.connection_strings.insert("connection string (key2)".into(), conn(k2));
