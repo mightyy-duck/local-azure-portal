@@ -49,6 +49,13 @@ impl Manager {
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {
         self.events.subscribe()
     }
+    pub(crate) fn emit_progress(&self, id: &str, msg: &str) {
+        self.emit("progress", id, json!({"message": msg}));
+    }
+    pub(crate) fn emit_op(&self, id: &str, op: &Operation) {
+        self.emit("operation", id, json!(op));
+        self.emit("resource", id, json!({}));
+    }
     fn emit(&self, kind: &str, resource_id: &str, data: Value) {
         let _ = self.events.send(Event { kind: kind.into(), resource_id: resource_id.into(), data });
     }

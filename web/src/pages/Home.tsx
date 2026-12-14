@@ -2,6 +2,7 @@ import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Text, tokens } from '@fluentui/react-components'
 import { apis } from '../api'
+import { SamplesCard } from './Samples'
 import { Card, PageHeader, resourceLink, StatusBadge, friendlyType } from '../ui'
 
 export function Home() {
@@ -11,6 +12,7 @@ export function Home() {
     <>
       <PageHeader title="Welcome to Local Azure Portal" subtitle="Run Azure-style services on this machine. Not affiliated with Microsoft." />
       <div style={{ padding: '8px 24px', display: 'grid', gap: 24 }}>
+        <SamplesCard />
         <section>
           <Text as="h2" size={500} weight="semibold">Create a resource</Text>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 8 }}>

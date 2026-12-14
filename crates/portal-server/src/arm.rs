@@ -35,6 +35,7 @@ pub fn router(m: S) -> Router {
         .route("/metadata/endpoints", get(metadata_endpoints))
         .route("/{tenant}/oauth2/v2.0/token", post(token))
         .route("/{tenant}/oauth2/token", post(token))
+        .route("/api/samples/load", post(load_samples))
         .route("/api/environment/export", post(env_export))
         .route("/api/environment/import", post(env_import))
         // ARM-style API (path segments are normalised to lower case, see `normalize`)
@@ -386,4 +387,14 @@ async fn metadata_endpoints(headers: axum::http::HeaderMap) -> Json<Value> {
 /// Fake OAuth token endpoint: the local portal does not authenticate, any client gets a bearer token.
 async fn token(Path(_tenant): Path<String>) -> Json<Value> {
     Json(json!({"token_type": "Bearer", "expires_in": 86400, "ext_expires_in": 86400, "access_token": "local-azure-portal-token"}))
+}
+
+#[derive(Deserialize, Default)]
+struct SamplesReq {
+    #[serde(default, rename = "acceptEula")]
+    accept_eula: bool,
+}
+async fn load_samples(State(m): State<S>, Json(q): Json<SamplesReq>) -> ApiResult<Json<Value>> {
+    m.docker.ping().await.map_err(|_| Error::Docker("Docker is not available. Is Docker running?".into()))?;
+    Ok(Json(json!({"items": m.load_samples(q.accept_eula).await?})))
 }

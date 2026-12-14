@@ -5,6 +5,7 @@ pub mod cosmos;
 pub mod environment;
 pub mod keyvault;
 pub mod redis;
+pub mod samples;
 pub mod sql;
 pub mod storage;
 
