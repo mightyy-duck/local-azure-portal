@@ -52,7 +52,7 @@ impl ServiceProvider for Storage {
             image: "mcr.microsoft.com/azure-storage/azurite".into(),
             env: vec![("AZURITE_ACCOUNTS".into(), format!("{}:{}", res.name, key))],
             cmd: Some(
-                ["azurite", "--blobHost", "0.0.0.0", "--queueHost", "0.0.0.0", "--tableHost", "0.0.0.0", "--location", "/data", "--loose", "--skipApiVersionCheck"]
+                ["azurite", "--blobHost", "0.0.0.0", "--queueHost", "0.0.0.0", "--tableHost", "0.0.0.0", "--location", "/data", "--loose", "--skipApiVersionCheck", "--disableProductStyleUrl"]
                     .iter().map(|s| s.to_string()).collect(),
             ),
             ports: vec![
@@ -101,6 +101,9 @@ impl ServiceProvider for Storage {
             }
             (["containers", c], "PUT") => {
                 let r = a.call(Svc::Blob, "PUT", &format!("/{}", enc_path(c)), &[("restype", "container".into())], &[], vec![], "").await?;
+                if r.status >= 400 && r.status != 409 {
+                    return Err(Error::Invalid(format!("storage returned {} (names must be 3-63 lowercase letters, digits or '-')", r.status)));
+                }
                 Ok(DataResponse::empty(if r.status == 409 { 409 } else { 201 }))
             }
             (["containers", c], "DELETE") => {
@@ -169,6 +172,9 @@ impl ServiceProvider for Storage {
             }
             (["tables", t], "PUT") => {
                 let r = a.call(Svc::Table, "POST", "/Tables", &[], &[("Prefer", "return-no-content".into())], json!({"TableName": t}).to_string().into_bytes(), "application/json").await?;
+                if r.status >= 400 && r.status != 409 {
+                    return Err(Error::Invalid(format!("storage returned {} (names must be 3-63 lowercase letters, digits or '-')", r.status)));
+                }
                 Ok(DataResponse::empty(if r.status == 409 { 409 } else { 201 }))
             }
             (["tables", t], "DELETE") => {

@@ -90,8 +90,9 @@ impl Account {
             xms.extend(headers.iter().filter(|(k, _)| k.to_ascii_lowercase().starts_with("x-ms-")).map(|(k, v)| (k.to_string(), v.clone())));
             self.sign_full(method, body.len(), content_type, &xms, &full_path, query)
         };
-        let t = self.target(s);
-        let url = format!("http://{}:{}{}", t.0, t.1, full_path);
+        // Azurite derives the account from the Host header when it is not an IP, so dial a resolved IP.
+        let sa = crate::net::addr(self.target(s))?;
+        let url = format!("http://{}{}", sa, full_path);
         let client = reqwest::Client::new();
         let m = reqwest::Method::from_bytes(method.as_bytes()).map_err(|e| Error::Invalid(e.to_string()))?;
         let mut rb = client
@@ -123,7 +124,13 @@ impl Account {
     pub async fn ok(&self, s: Svc, method: &str, path: &str, query: &[(&str, String)], headers: &[(&str, String)], body: Vec<u8>, ct: &str) -> Result<Reply> {
         let r = self.call(s, method, path, query, headers, body, ct).await?;
         if r.status >= 400 {
-            return Err(Error::Provider(format!("storage returned {}: {}", r.status, summarize(&r.body))));
+            let msg = summarize(&r.body);
+            return Err(match r.status {
+                400 => Error::Invalid(msg),
+                404 => Error::NotFound(msg),
+                409 => Error::Conflict(msg),
+                s => Error::Provider(format!("storage returned {s}: {msg}")),
+            });
         }
         Ok(r)
     }
