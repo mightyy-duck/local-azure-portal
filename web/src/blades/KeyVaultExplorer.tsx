@@ -20,7 +20,8 @@ async function listAll(r: Resource, path: string): Promise<Item[]> {
   let next: string | undefined = path
   for (let i = 0; next && i < 20; i++) {
     const page: { value: Item[]; nextLink?: string } = await dataCall(r, next)
-    out.push(...page.value)
+    // keys are listed with `kid` instead of `id`
+    out.push(...page.value.map(v => ({ ...v, id: v.id ?? (v as unknown as { kid: string }).kid })))
     next = page.nextLink ? page.nextLink.replace(/^https?:\/\/[^/]+\//, '').replace(/([?&])api-version=[^&]*&?/, '$1') : undefined
   }
   return out
