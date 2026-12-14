@@ -1,4 +1,4 @@
-import { type ComponentType, type LazyExoticComponent } from 'react'
+import { lazy, type ComponentType, type LazyExoticComponent } from 'react'
 import type { Resource } from '../api'
 
 export interface BladeDef {
@@ -7,5 +7,9 @@ export interface BladeDef {
   component: LazyExoticComponent<ComponentType<{ resource: Resource }>>
 }
 
-/** Provider specific blades by resource type (lower case). Added by each service. */
-export const providerBlades: Record<string, BladeDef[]> = {}
+/** Provider specific blades by resource type (lower case). Add one entry per service explorer. */
+export const providerBlades: Record<string, BladeDef[]> = {
+  'microsoft.storage/storageaccounts': [
+    { key: 'explorer', title: 'Storage browser', component: lazy(() => import('./StorageExplorer')) },
+  ],
+}

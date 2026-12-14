@@ -1,6 +1,7 @@
 //! Service providers: each one describes containers + connection info; `Manager` runs the lifecycle.
 pub mod manager;
 pub mod redis;
+pub mod storage;
 
 use async_trait::async_trait;
 use docker_driver::ContainerSpec;
@@ -29,10 +30,39 @@ pub trait ServiceProvider: Send + Sync {
     }
 
     fn connection(&self, res: &Resource) -> ConnectionInfo;
+
+    /// Data-plane calls used by the portal explorers (blob list, key vault secrets, SQL query, ...).
+    async fn data(&self, _res: &Resource, _req: DataRequest) -> Result<DataResponse> {
+        Err(portal_core::Error::Invalid("this resource type has no data plane".into()))
+    }
+}
+
+pub struct DataRequest {
+    pub method: String,
+    /// Path after `/data/`, e.g. `containers/c1/blobs`.
+    pub path: String,
+    pub query: std::collections::HashMap<String, String>,
+    pub content_type: Option<String>,
+    pub body: Vec<u8>,
+}
+
+pub struct DataResponse {
+    pub status: u16,
+    pub content_type: String,
+    pub body: Vec<u8>,
+}
+
+impl DataResponse {
+    pub fn json(status: u16, v: &Value) -> Self {
+        Self { status, content_type: "application/json".into(), body: v.to_string().into_bytes() }
+    }
+    pub fn empty(status: u16) -> Self {
+        Self { status, content_type: "application/json".into(), body: vec![] }
+    }
 }
 
 pub fn registry() -> Vec<Arc<dyn ServiceProvider>> {
-    vec![Arc::new(redis::Redis)]
+    vec![Arc::new(redis::Redis), Arc::new(storage::Storage)]
 }
 
 /// Deterministic container name for a resource role, e.g. `lap-rg1-cache1-main`.

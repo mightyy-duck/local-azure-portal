@@ -74,11 +74,13 @@ impl DockerHost {
     }
 
     pub async fn image_present(&self, image: &str) -> bool {
+        let image = &with_tag(image);
         self.docker.inspect_image(image, None::<bollard::query_parameters::InspectImageOptions>).await.is_ok()
     }
 
     /// Pull an image if missing. `progress` receives status lines.
     pub async fn ensure_image(&self, image: &str, progress: impl Fn(String)) -> Result<()> {
+        let image = &with_tag(image);
         if self.image_present(image).await {
             return Ok(());
         }
@@ -139,7 +141,7 @@ impl DockerHost {
         let mut labels: HashMap<String, String> = spec.labels.clone().into_iter().collect();
         labels.insert(LABEL_MANAGED.into(), "true".into());
         let body = ContainerCreateBody {
-            image: Some(spec.image.clone()),
+            image: Some(with_tag(&spec.image)),
             env: Some(spec.env.iter().map(|(k, v)| format!("{k}={v}")).collect()),
             cmd: spec.cmd.clone(),
             entrypoint: spec.entrypoint.clone(),
@@ -198,17 +200,35 @@ impl DockerHost {
     }
 }
 
+/// Docker pulls *every* tag when none is given; default to `latest`.
+pub fn with_tag(image: &str) -> String {
+    let last = image.rsplit('/').next().unwrap_or(image);
+    if last.contains(':') || last.contains('@') {
+        image.to_string()
+    } else {
+        format!("{image}:latest")
+    }
+}
+
 /// Find a free TCP port on 127.0.0.1.
 pub fn free_port() -> u16 {
     std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map(|a| a.port()).unwrap_or(0)
 }
 
-/// Wait until a TCP port on 127.0.0.1 accepts connections.
+/// Wait until a TCP port on 127.0.0.1 is served by the container. Docker's port proxy accepts
+/// connections before the service inside is up (then closes them), so after connecting we require
+/// the connection to stay open briefly (or the server to speak first).
 pub async fn wait_tcp(port: u16, timeout: Duration) -> Result<()> {
+    use tokio::io::AsyncReadExt;
     let start = std::time::Instant::now();
     loop {
-        if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
-            return Ok(());
+        if let Ok(mut s) = tokio::net::TcpStream::connect(("127.0.0.1", port)).await {
+            let mut buf = [0u8; 1];
+            match tokio::time::timeout(Duration::from_millis(400), s.read(&mut buf)).await {
+                Err(_) => return Ok(()),         // open and quiet: server waiting for a request
+                Ok(Ok(n)) if n > 0 => return Ok(()), // server spoke first
+                _ => {}                           // closed by proxy: backend not ready yet
+            }
         }
         if start.elapsed() > timeout {
             return Err(DockerError::Timeout(format!("port {port} not ready after {timeout:?}")));

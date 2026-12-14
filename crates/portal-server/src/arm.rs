@@ -42,6 +42,10 @@ pub fn router(m: S) -> Router {
         )
         .route("/subscriptions/{sub}/resourcegroups/{rg}/providers/{ns}/{rtype}/{name}/{action}", post(action))
         .route("/subscriptions/{sub}/resourcegroups/{rg}/providers/{ns}/{rtype}/{name}/logs", get(logs))
+        .route(
+            "/subscriptions/{sub}/resourcegroups/{rg}/providers/{ns}/{rtype}/{name}/data/{*rest}",
+            axum::routing::any(data_plane),
+        )
         .with_state(m)
 }
 
@@ -51,12 +55,13 @@ pub fn normalize<B>(mut req: Request<B>) -> Request<B> {
     let path: Vec<String> = uri
         .path()
         .split('/')
-        .map(|s| match s.to_ascii_lowercase().as_str() {
+        .enumerate()
+        .map(|(i, s)| if i >= 10 { s.to_string() } else { match s.to_ascii_lowercase().as_str() {
             k @ ("subscriptions" | "resourcegroups" | "providers" | "listkeys" | "start" | "stop" | "restart" | "logs") => {
                 k.to_string()
             }
             _ => s.to_string(),
-        })
+        } })
         .collect();
     let mut pq = path.join("/");
     if let Some(q) = uri.query() {
@@ -243,4 +248,34 @@ async fn logs(
     let tail = q.get("tail").and_then(|t| t.parse().ok()).unwrap_or(200);
     let text = m.logs(&rid(&sub, &rg, &ns, &rt, &name), tail).await?;
     Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response())
+}
+
+async fn data_plane(
+    State(m): State<S>,
+    Path((sub, rg, ns, rt, name, rest)): Path<(String, String, String, String, String, String)>,
+    Query(query): Query<HashMap<String, String>>,
+    req: Request,
+) -> ApiResult<Response> {
+    check_sub(&sub)?;
+    let id = rid(&sub, &rg, &ns, &rt, &name);
+    let res = m.store.get_resource(&id)?;
+    if res.state() != portal_core::ProvisioningState::Succeeded {
+        return Err(Error::Conflict("resource is not ready".into()).into());
+    }
+    let method = req.method().to_string();
+    let content_type = req.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(String::from);
+    let body = axum::body::to_bytes(req.into_body(), 256 * 1024 * 1024)
+        .await
+        .map_err(|e| Error::Invalid(e.to_string()))?
+        .to_vec();
+    let provider = m.provider(&res.rtype)?;
+    let out = provider
+        .data(&res, providers::DataRequest { method, path: rest, query, content_type, body })
+        .await?;
+    Ok((
+        StatusCode::from_u16(out.status).unwrap_or(StatusCode::OK),
+        [(header::CONTENT_TYPE, out.content_type)],
+        out.body,
+    )
+        .into_response())
 }

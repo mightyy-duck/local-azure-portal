@@ -37,6 +37,13 @@ impl App {
         let v = serde_json::from_slice(&bytes).unwrap_or(Value::Null);
         (parts.status.as_u16(), parts.headers, v)
     }
+    /// Raw call returning bytes (for data-plane downloads).
+    pub async fn raw(&self, method: &str, uri: &str, ctype: &str, body: Vec<u8>) -> (u16, Vec<u8>) {
+        let req = Request::builder().method(method).uri(uri).header("content-type", ctype).body(Body::from(body)).unwrap();
+        let resp = self.svc.clone().oneshot(arm::normalize(req)).await.unwrap();
+        let status = resp.status().as_u16();
+        (status, resp.into_body().collect().await.unwrap().to_bytes().to_vec())
+    }
     pub async fn wait_op(&self, headers: &axum::http::HeaderMap) -> Value {
         let url = headers["azure-asyncoperation"].to_str().unwrap().to_string();
         for _ in 0..240 {

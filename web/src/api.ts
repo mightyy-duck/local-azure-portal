@@ -85,3 +85,14 @@ export const apis = {
   logs: (id: string) => api<string>(`${id}/logs?tail=300`),
   operations: () => api<{ value: Operation[] }>('/api/operations').then(r => r.value),
 }
+
+/** Data-plane call against a resource: `${resource.id}/data/${path}`. */
+export async function dataCall<T = any>(r: { id: string }, path: string, init?: RequestInit): Promise<T> {
+  const res = await fetch(`${r.id}/data/${path}`, init)
+  const ct = res.headers.get('content-type') ?? ''
+  const text = await res.text()
+  const body = text && ct.includes('json') ? JSON.parse(text) : text
+  if (!res.ok) throw new ApiError(res.status, (body as any)?.error?.code ?? 'Error', (body as any)?.error?.message ?? res.statusText)
+  return body as T
+}
+export const dataUrl = (r: { id: string }, path: string) => `${r.id}/data/${path}`
