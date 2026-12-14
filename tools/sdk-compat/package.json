@@ -1,0 +1,7 @@
+{
+  "name": "sdk-compat",
+  "private": true,
+  "type": "module",
+  "description": "Runs the official Azure management SDK against a running portal (http://localhost:8080). Usage: npm i && node check.mjs",
+  "dependencies": { "@azure/arm-keyvault": "^6.0.0", "@azure/arm-resources": "^8.0.0", "@azure/arm-storage": "^18.0.0" }
+}

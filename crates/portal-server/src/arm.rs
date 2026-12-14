@@ -48,6 +48,9 @@ pub fn router(m: S) -> Router {
         )
         .route("/subscriptions/{sub}/resources", get(list_all))
         .route("/subscriptions/{sub}/resourcegroups/{rg}/resources", get(list_in_group))
+        // SDK-style "list by type": GET .../providers/{ns}/{rtype}
+        .route("/subscriptions/{sub}/resourcegroups/{rg}/providers/{ns}/{rtype}", get(list_type_in_group))
+        .route("/subscriptions/{sub}/providers/{ns}/{rtype}", get(list_type_all))
         .route(
             "/subscriptions/{sub}/resourcegroups/{rg}/providers/{ns}/{rtype}/{name}",
             get(get_res).put(put_res).delete(delete_res),
@@ -101,10 +104,39 @@ fn check_sub(sub: &str) -> Result<(), ApiError> {
 }
 
 fn res_json(r: &Resource) -> Value {
+    let mut props = r.properties.clone();
+    // ARM clients (SDKs, Terraform) read these from properties.primaryEndpoints
+    if r.rtype.eq_ignore_ascii_case("Microsoft.Storage/storageAccounts") {
+        let ep: serde_json::Map<String, Value> = ["blob", "queue", "table"].iter()
+            .filter_map(|k| props["ports"][*k].as_u64().map(|p| (k.to_string(), json!(format!("http://localhost:{p}/{}/", r.name)))))
+            .collect();
+        if !ep.is_empty() {
+            props["primaryEndpoints"] = Value::Object(ep);
+        }
+    }
+    if r.rtype.eq_ignore_ascii_case("Microsoft.KeyVault/vaults") {
+        if let Some(p) = props["ports"]["main"].as_u64() {
+            props["vaultUri"] = json!(format!("https://localhost:{p}/"));
+        }
+        props["tenantId"] = json!("00000000-0000-0000-0000-000000000000");
+        props["sku"] = json!({"family": "A", "name": "standard"});
+        props["enableSoftDelete"] = json!(true);
+        props["accessPolicies"] = json!([]);
+    }
     json!({
         "id": r.id, "name": r.name, "type": r.rtype, "location": r.location,
-        "tags": r.tags, "properties": r.properties,
+        "tags": r.tags, "properties": props,
     })
+}
+/// listKeys body. Storage returns the real ARM shape `keys: [{keyName, value, permissions}]`
+/// (the web client converts it back); other services keep the portal's name->value map.
+fn conn_json(storage: bool, c: portal_core::ConnectionInfo) -> Value {
+    if !storage {
+        return json!(c);
+    }
+    let keys: Vec<Value> = c.keys.iter().filter(|(k, _)| k.starts_with("key"))
+        .map(|(k, v)| json!({"keyName": k, "value": v, "permissions": "FULL"})).collect();
+    json!({"keys": keys, "endpoints": c.endpoints, "connection_strings": c.connection_strings})
 }
 fn group_json(g: &portal_core::ResourceGroup) -> Value {
     json!({
@@ -154,9 +186,14 @@ async fn list_groups(State(m): State<S>, Path(sub): Path<String>) -> ApiResult<J
     check_sub(&sub)?;
     Ok(Json(json!({"value": m.store.list_groups()?.iter().map(group_json).collect::<Vec<_>>()})))
 }
-async fn get_group(State(m): State<S>, Path((sub, rg)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+async fn get_group(State(m): State<S>, method: axum::http::Method, Path((sub, rg)): Path<(String, String)>) -> ApiResult<Response> {
     check_sub(&sub)?;
-    Ok(Json(group_json(&m.store.get_group(&rg)?)))
+    let g = m.store.get_group(&rg)?;
+    // ARM's "check existence" is HEAD: 204 when present (404 comes from the error above)
+    if method == axum::http::Method::HEAD {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    Ok(Json(group_json(&g)).into_response())
 }
 async fn put_group(
     State(m): State<S>,
@@ -196,13 +233,31 @@ async fn list_in_group(State(m): State<S>, Path((sub, rg)): Path<(String, String
     Ok(Json(json!({"value": m.store.list_resources(Some(&rg))?.iter().map(res_json).collect::<Vec<_>>()})))
 }
 
+fn of_type(list: Vec<Resource>, ns: &str, rt: &str) -> Value {
+    let t = format!("{ns}/{rt}").to_ascii_lowercase();
+    json!({"value": list.iter().filter(|r| r.rtype.to_ascii_lowercase() == t).map(res_json).collect::<Vec<_>>()})
+}
+async fn list_type_in_group(State(m): State<S>, Path((sub, rg, ns, rt)): Path<(String, String, String, String)>) -> ApiResult<Json<Value>> {
+    check_sub(&sub)?;
+    m.store.get_group(&rg)?;
+    Ok(Json(of_type(m.store.list_resources(Some(&rg))?, &ns, &rt)))
+}
+async fn list_type_all(State(m): State<S>, Path((sub, ns, rt)): Path<(String, String, String)>) -> ApiResult<Json<Value>> {
+    check_sub(&sub)?;
+    Ok(Json(of_type(m.store.list_resources(None)?, &ns, &rt)))
+}
+
 type ResPath = Path<(String, String, String, String, String)>;
 fn rid(sub: &str, rg: &str, ns: &str, rtype: &str, name: &str) -> String {
     ids::resource_id(sub, rg, &format!("{ns}/{rtype}"), name)
 }
-async fn get_res(State(m): State<S>, Path((sub, rg, ns, rt, name)): ResPath) -> ApiResult<Json<Value>> {
+async fn get_res(State(m): State<S>, method: axum::http::Method, Path((sub, rg, ns, rt, name)): ResPath) -> ApiResult<Response> {
     check_sub(&sub)?;
-    Ok(Json(res_json(&m.store.get_resource(&rid(&sub, &rg, &ns, &rt, &name))?)))
+    let r = m.store.get_resource(&rid(&sub, &rg, &ns, &rt, &name))?;
+    if method == axum::http::Method::HEAD {
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    Ok(Json(res_json(&r)).into_response())
 }
 async fn put_res(
     State(m): State<S>,
@@ -240,18 +295,24 @@ async fn action(
     State(m): State<S>,
     Path((sub, rg, ns, rt, name, action)): Path<(String, String, String, String, String, String)>,
     Query(q): Query<HashMap<String, String>>,
+    raw: axum::body::Bytes,
 ) -> ApiResult<Response> {
     check_sub(&sub)?;
+    // POST actions may carry an empty body with a JSON content-type; tolerate that
+    let body: Option<Json<Value>> = serde_json::from_slice(&raw).ok().map(Json);
     let id = rid(&sub, &rg, &ns, &rt, &name);
+    let is_storage = ns.eq_ignore_ascii_case("Microsoft.Storage");
     match action.to_ascii_lowercase().as_str() {
         "regeneratekey" => {
-            let which = q.get("keyName").cloned().unwrap_or_else(|| "key1".into());
+            // real ARM sends {"keyName":"key1"} in the body; the portal UI uses ?keyName=
+            let which = body.as_ref().and_then(|b| b.0["keyName"].as_str().map(String::from))
+                .or_else(|| q.get("keyName").cloned()).unwrap_or_else(|| "key1".into());
             m.regenerate_key(&id, &which).await?;
-            Ok(Json(json!(m.connection(&id)?)).into_response())
+            Ok(Json(conn_json(is_storage, m.connection(&id)?)).into_response())
         }
         "listkeys" | "listconnectionstrings" => {
             let c = m.connection(&id)?;
-            Ok(Json(json!(c)).into_response())
+            Ok(Json(conn_json(is_storage, c)).into_response())
         }
         "start" | "stop" | "restart" => {
             let r = m.set_power(&id, &action.to_ascii_lowercase()).await?;

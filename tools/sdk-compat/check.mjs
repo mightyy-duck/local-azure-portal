@@ -1,0 +1,30 @@
+import { ResourceManagementClient } from "@azure/arm-resources";
+import { StorageManagementClient } from "@azure/arm-storage";
+import { KeyVaultManagementClient } from "@azure/arm-keyvault";
+const SUB = "00000000-0000-0000-0000-000000000001";
+const cred = { getToken: async () => ({ token: "fake", expiresOnTimestamp: Date.now() + 3600e3 }) };
+const opts = { endpoint: "http://localhost:8080", allowInsecureConnection: true };
+const rc = new ResourceManagementClient(cred, SUB, opts);
+const sc = new StorageManagementClient(cred, SUB, opts);
+const kc = new KeyVaultManagementClient(cred, SUB, opts);
+for (const c of [rc, sc, kc]) c.pipeline.removePolicy({ name: "bearerTokenAuthenticationPolicy" });
+const out = {};
+try {
+  await rc.resourceGroups.createOrUpdate("sdk-rg", { location: "local" });
+  out.exists = (await rc.resourceGroups.checkExistence("sdk-rg")).body;
+  out.notExists = (await rc.resourceGroups.checkExistence("nope-rg")).body;
+  const acct = await sc.storageAccounts.beginCreateAndWait("sdk-rg", "sdkstore", { location: "local", sku: { name: "Standard_LRS" }, kind: "StorageV2" });
+  out.storage = { name: acct.name, state: acct.provisioningState, blob: acct.primaryEndpoints?.blob };
+  const keys = await sc.storageAccounts.listKeys("sdk-rg", "sdkstore");
+  out.keys = (keys.keys ?? []).map(k => k.keyName + ":" + (k.value ? "present" : "missing"));
+  const list = []; for await (const a of sc.storageAccounts.listByResourceGroup("sdk-rg")) list.push(a.name); out.list = list;
+  const rk = await sc.storageAccounts.regenerateKey("sdk-rg", "sdkstore", { keyName: "key1" });
+  out.regen = (rk.keys ?? []).length;
+  const vault = await kc.vaults.beginCreateOrUpdateAndWait("sdk-rg", "sdkvault", { location: "local", properties: { tenantId: "00000000-0000-0000-0000-000000000000", sku: { family: "A", name: "standard" }, accessPolicies: [] } });
+  out.vault = { name: vault.name, uri: vault.properties?.vaultUri, state: vault.properties?.provisioningState };
+  const vg = await kc.vaults.get("sdk-rg", "sdkvault"); out.vaultGet = vg.name;
+  await kc.vaults.delete("sdk-rg", "sdkvault"); out.vaultDeleted = true;
+  await sc.storageAccounts.delete("sdk-rg", "sdkstore"); out.deleted = true;
+  await rc.resourceGroups.beginDeleteAndWait("sdk-rg"); out.rgDeleted = true;
+} catch (e) { out.error = String(e.message || e).slice(0, 500); out.status = e.statusCode; }
+console.log(JSON.stringify(out, null, 1));

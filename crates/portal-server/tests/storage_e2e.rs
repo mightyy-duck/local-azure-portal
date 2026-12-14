@@ -62,7 +62,10 @@ async fn storage_account_explorer_flow() {
 
     // account SAS: generated token must be accepted by Azurite, a tampered one rejected
     let (_, _, ks) = a.call("POST", &format!("{url}/listKeys"), None).await;
-    assert!(ks["keys"]["key2"].is_string(), "second key must exist: {ks}");
+    // real ARM shape: keys is an array of {keyName, value, permissions}
+    let key = |v: &serde_json::Value, n: &str| v["keys"].as_array().unwrap_or_else(|| panic!("keys not an array: {v}")).iter().find(|k| k["keyName"] == n).map(|k| k["value"].clone());
+    assert!(key(&ks, "key2").is_some_and(|v| v.is_string()), "second key must exist: {ks}");
+    assert_eq!(ks["keys"][0]["permissions"], "FULL");
     let (c, _, sas) = a.call("POST", &format!("{d}/sas"), Some(json!({"services": "b", "resourceTypes": "sco", "permissions": "rl", "expiryHours": 1}))).await;
     assert_eq!(c, 200, "{sas}");
     let blob_ep = ks["endpoints"]["blob"].as_str().unwrap();
@@ -101,8 +104,18 @@ async fn storage_account_explorer_flow() {
     let (_, _, before) = a.call("POST", &format!("{url}/listKeys"), None).await;
     let (c, _, after) = a.call("POST", &format!("{url}/regenerateKey?keyName=key1"), None).await;
     assert_eq!(c, 200, "{after}");
-    assert_ne!(before["keys"]["key1"], after["keys"]["key1"]);
-    assert_eq!(before["keys"]["key2"], after["keys"]["key2"]);
+    assert_ne!(key(&before, "key1"), key(&after, "key1"));
+    assert_eq!(key(&before, "key2"), key(&after, "key2"));
+    // the SDK sends keyName in the body
+    let (c, _, _) = a.call("POST", &format!("{url}/regenerateKey"), Some(json!({"keyName": "key2"}))).await;
+    assert_eq!(c, 200);
+    let (_, _, after2) = a.call("POST", &format!("{url}/listKeys"), None).await;
+    assert_ne!(key(&after, "key2"), key(&after2, "key2"));
+    // SDK-visible properties and HEAD existence checks
+    let (_, _, r) = a.call("GET", &url, None).await;
+    assert!(r["properties"]["primaryEndpoints"]["blob"].as_str().unwrap().contains("/e2estore"), "{r}");
+    assert_eq!(a.call("HEAD", &url, None).await.0, 204);
+    assert_eq!(a.call("HEAD", &format!("{url}x"), None).await.0, 404);
     let (c, _, v) = a.call("GET", &format!("{d}/containers"), None).await;
     assert_eq!((c, v[0]["name"].as_str()), (200, Some("docs")), "data must survive key rotation: {v}");
     assert_eq!(a.call("POST", &format!("{url}/regenerateKey?keyName=nope"), None).await.0, 400);

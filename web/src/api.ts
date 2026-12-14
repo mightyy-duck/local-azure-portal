@@ -62,6 +62,12 @@ export function parseId(id: string) {
   return { rg: p[3], ns: p[5], rtype: p[6], name: p[7], type: `${p[5]}/${p[6]}` }
 }
 
+/** Storage returns ARM's keys array; the UI wants a name->value map. */
+function normConn(c: any): Connection {
+  if (Array.isArray(c.keys)) c = { ...c, keys: Object.fromEntries(c.keys.map((k: any) => [k.keyName, k.value])) }
+  return c as Connection
+}
+
 export const apis = {
   health: () => api<{ docker: boolean; dockerArch: string; dockerMemoryMb: number; version: string }>('/api/health'),
   catalog: () => api<{ value: CatalogItem[] }>('/api/catalog').then(r => r.value),
@@ -81,8 +87,8 @@ export const apis = {
   },
   deleteResource: (id: string) => api(id, { method: 'DELETE' }),
   action: (id: string, action: 'start' | 'stop' | 'restart') => api<Resource>(`${id}/${action}`, { method: 'POST' }),
-  regenerateKey: (id: string, keyName: string) => api<Connection>(`${id}/regenerateKey?keyName=${encodeURIComponent(keyName)}`, { method: 'POST' }),
-  connection: (id: string) => api<Connection>(`${id}/listKeys`, { method: 'POST' }),
+  regenerateKey: (id: string, keyName: string) => api<any>(`${id}/regenerateKey?keyName=${encodeURIComponent(keyName)}`, { method: 'POST' }).then(normConn),
+  connection: (id: string) => api<any>(`${id}/listKeys`, { method: 'POST' }).then(normConn),
   logs: (id: string) => api<string>(`${id}/logs?tail=300`),
   operations: () => api<{ value: Operation[] }>('/api/operations').then(r => r.value),
 }
