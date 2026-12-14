@@ -1,0 +1,32 @@
+# Phase 1 parity check vs. the real Azure portal (2026-12-14)
+
+Method: compared each service's blade against Microsoft Learn docs for the real portal, and against what our UI/API actually does
+(code + browser checks + e2e tests). "Emulator" = limit comes from the Docker image, not from us.
+
+| Area | Real Azure | Ours today | Gap |
+|---|---|---|---|
+| **Common** | Overview/Essentials, Activity log, Access control, Tags, Settings, Properties, Locks, Export template | Essentials (copy buttons), Endpoints, Runtime, JSON view, Connection, Logs; group page with filter/group-by-type; typed-name group delete | Resource-level activity log tab, tags editing, rename/move group, IAM (n/a locally) |
+| **Storage** | Access keys (2 keys, rotate), SAS generator, Containers (public access level, lease, metadata), blob upload/download/delete/properties/tier/snapshots, Queues (peek/add/clear), Tables (entities, query), File shares, Static website, CORS, Lifecycle | Storage browser: containers create/delete, blob upload/download/delete, folders (prefix nav), queues (add/clear), tables (insert/query); Connection (account name, key1, conn string, 3 endpoints) | key2 + key rotation, SAS token generator, blob properties/metadata/tier, container access level, file shares (Azurite has none), CORS, blob listing pagination |
+| **Key Vault** | Secrets/Keys/Certificates list, versions, enable/disable, set expiry/activation, tags, deleted (soft-delete) + recover/purge, access policies/RBAC, networking | Secrets/Keys/Certificates: list, create, versions, reveal value, new version, delete, key detail, certificate create (self-signed); vault URI copy | enable/disable toggle, expiry date editing, deleted items + recover/purge (Lowkey supports it), import cert, key operations (encrypt/sign), access policies (emulator accepts any token) |
+| **Cosmos DB** | Data Explorer (items, queries, new container, scale & settings, stored procs), Keys (URI, primary/secondary, conn strings), Containers/Throughput | The emulator's own Data Explorer embedded (via same-origin proxy), URI + well-known key + connection string, explorer link | read-only keys, throughput/autoscale settings are emulator-defined, Mongo/Cassandra/Table/Gremlin APIs not offered (vNext = NoSQL only) |
+| **SQL** | Server + databases, Query editor, firewall rules, connection strings (ADO.NET/JDBC/ODBC/PHP), failover, backups, Entra admin | Server with SQL Server 2022 container, Query editor (run T-SQL, results grid, database picker, create/drop database, object tree), connection strings (ADO.NET/JDBC/sqlcmd), login `sa` | ODBC string, backup/restore, firewall (n/a locally) |
+| **Redis** | Overview (name, endpoint, tier, metrics: memory, server load), Access keys, Scale, Console, Metrics, Private endpoints | Overview, Connection (host, password, redis-url, StackExchange string) | **No data blade at all**: Console + key browser; metrics (memory/ops) charts |
+
+## Test status
+See the end of this file for the latest full-suite run.
+
+## Priority gaps to close for "Phase 1 complete"
+1. Redis console/key browser blade (biggest hole - every other service has a data blade).
+2. Key Vault enable/disable + expiry + deleted items recover/purge.
+3. Storage: key2/rotate, SAS generator, blob properties.
+4. SQL: ODBC connection string, backup/restore.
+5. Resource tags editing and per-resource activity log.
+6. Verify the ARM surface against az CLI / SDK / Terraform (still only "ARM-lite").
+7. Browser-test SQL Query editor and Samples/Environment pages (type-checked and e2e-tested only).
+
+## Latest full test run (cargo test --workspace --no-fail-fast, 2026-12-14)
+All green: core unit (4), api (4), cosmos_e2e, environment_e2e, keyvault_e2e, redis_e2e, samples_e2e, sql_e2e, storage_e2e, crypto unit; web vitest (2).
+Fixed during this run:
+- redis_e2e was flaky (Docker Desktop's port proxy keeps accepting for a moment after a container stops): the test now waits for the port to close.
+- samples_e2e collided with a real portal's `samples` group (same container/volume names). Names now take `PORTAL_NAME_PREFIX` (default `lap`); tests use `laptest`.
+Not covered by automated tests: browser flows for SQL Query editor, Environment page, embedded Cosmos explorer, idle auto-stop (checked by hand), ARM compatibility with az/SDK/Terraform.

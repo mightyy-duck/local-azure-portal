@@ -17,6 +17,8 @@ pub struct App {
 }
 
 pub fn app() -> App {
+    // never share container/volume names with a real portal running on this machine
+    std::env::set_var("PORTAL_NAME_PREFIX", "laptest");
     let store = Arc::new(Store::memory().unwrap());
     let manager = Manager::new(store, DockerHost::connect().unwrap(), providers::registry());
     App { svc: arm::router(manager.clone()), manager }

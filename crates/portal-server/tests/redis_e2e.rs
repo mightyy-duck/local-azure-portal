@@ -36,7 +36,16 @@ async fn redis_lifecycle() {
     let (code, _, v) = a.call("POST", &format!("{url}/stop"), None).await;
     assert_eq!(code, 200, "{v}");
     assert_eq!(v["properties"]["powerState"], "Stopped");
-    assert!(tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err());
+    // Docker Desktop's port proxy can keep accepting briefly after the container stops: wait for it to close.
+    let mut closed = false;
+    for _ in 0..30 {
+        if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_err() {
+            closed = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    }
+    assert!(closed, "port still accepting connections 15 s after stop");
     let (code, _, v) = a.call("POST", &format!("{url}/start"), None).await;
     assert_eq!(code, 200, "{v}");
     assert_eq!(v["properties"]["powerState"], "Running");

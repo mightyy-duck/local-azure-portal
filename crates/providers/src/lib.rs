@@ -79,7 +79,9 @@ pub fn container_name(res: &Resource, role: &str) -> String {
             .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '-' })
             .collect::<String>()
     };
-    format!("lap-{}-{}-{}", clean(&res.resource_group), clean(&res.name), role)
+    // PORTAL_NAME_PREFIX lets tests (and a second portal) run without touching the real resources
+    let prefix = std::env::var("PORTAL_NAME_PREFIX").unwrap_or_else(|_| "lap".into());
+    format!("{}-{}-{}-{}", prefix, clean(&res.resource_group), clean(&res.name), role)
 }
 
 pub fn volume_name(res: &Resource, role: &str) -> String {
