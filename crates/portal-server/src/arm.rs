@@ -74,7 +74,7 @@ pub fn normalize<B>(mut req: Request<B>) -> Request<B> {
         .split('/')
         .enumerate()
         .map(|(i, s)| if i >= 10 { s.to_string() } else { match s.to_ascii_lowercase().as_str() {
-            k @ ("subscriptions" | "resourcegroups" | "providers" | "listkeys" | "start" | "stop" | "restart" | "logs") => {
+            k @ ("subscriptions" | "resourcegroups" | "providers" | "listkeys" | "configure" | "start" | "stop" | "restart" | "logs") => {
                 k.to_string()
             }
             _ => s.to_string(),
@@ -310,6 +310,10 @@ async fn action(
             m.regenerate_key(&id, &which).await?;
             Ok(Json(conn_json(is_storage, m.connection(&id)?)).into_response())
         }
+        "configure" => {
+            let r = m.reconfigure(&id, &body.map(|b| b.0).unwrap_or(json!({}))).await?;
+            Ok(Json(res_json(&r)).into_response())
+        }
         "listkeys" | "listconnectionstrings" => {
             let c = m.connection(&id)?;
             Ok(Json(conn_json(is_storage, c)).into_response())
@@ -340,18 +344,20 @@ async fn data_plane(
 ) -> ApiResult<Response> {
     check_sub(&sub)?;
     let id = rid(&sub, &rg, &ns, &rt, &name);
-    m.ensure_running(&id).await?;
+    let method = req.method().to_string();
+    let provider = m.provider(&format!("{ns}/{rt}"))?;
+    if provider.needs_running(&method, &rest) {
+        m.ensure_running(&id).await?;
+    }
     let res = m.store.get_resource(&id)?;
     if res.state() != portal_core::ProvisioningState::Succeeded {
         return Err(Error::Conflict("resource is not ready".into()).into());
     }
-    let method = req.method().to_string();
     let content_type = req.headers().get(header::CONTENT_TYPE).and_then(|v| v.to_str().ok()).map(String::from);
     let body = axum::body::to_bytes(req.into_body(), 256 * 1024 * 1024)
         .await
         .map_err(|e| Error::Invalid(e.to_string()))?
         .to_vec();
-    let provider = m.provider(&res.rtype)?;
     let out = provider
         .data(&res, providers::DataRequest { method, path: rest, query, content_type, body })
         .await?;

@@ -4,6 +4,7 @@ pub mod net;
 pub mod resp;
 pub mod cosmos;
 pub mod environment;
+pub mod functions;
 pub mod keyvault;
 pub mod redis;
 pub mod samples;
@@ -43,6 +44,17 @@ pub trait ServiceProvider: Send + Sync {
         Err(portal_core::Error::Invalid("this resource type has no regenerable keys".into()))
     }
 
+    /// Change configuration (e.g. app settings) in `res`; the manager recreates the containers afterwards.
+    fn configure(&self, _res: &mut Resource, _req: &Value) -> Result<()> {
+        Err(portal_core::Error::Invalid("this resource type has no editable configuration".into()))
+    }
+
+    /// Whether a data-plane call needs the resource running (false for e.g. browsing stored files, so a
+    /// stopped resource is not started just to look at it).
+    fn needs_running(&self, _method: &str, _path: &str) -> bool {
+        true
+    }
+
     /// Data-plane calls used by the portal explorers (blob list, key vault secrets, SQL query, ...).
     async fn data(&self, _res: &Resource, _req: DataRequest) -> Result<DataResponse> {
         Err(portal_core::Error::Invalid("this resource type has no data plane".into()))
@@ -74,7 +86,7 @@ impl DataResponse {
 }
 
 pub fn registry() -> Vec<Arc<dyn ServiceProvider>> {
-    vec![Arc::new(redis::Redis), Arc::new(storage::Storage), Arc::new(keyvault::KeyVault), Arc::new(sql::SqlServer), Arc::new(cosmos::Cosmos)]
+    vec![Arc::new(redis::Redis), Arc::new(storage::Storage), Arc::new(keyvault::KeyVault), Arc::new(sql::SqlServer), Arc::new(cosmos::Cosmos), Arc::new(functions::FunctionApp)]
 }
 
 /// Deterministic container name for a resource role, e.g. `lap-rg1-cache1-main`.

@@ -42,6 +42,8 @@ pub struct ContainerSpec {
     pub labels: BTreeMap<String, String>,
     pub platform: Option<String>,
     pub memory_mb: Option<i64>,
+    /// (absolute path in the container, content) written after create, before start
+    pub files: Vec<(String, Vec<u8>)>,
 }
 
 #[derive(Clone)]
@@ -182,8 +184,52 @@ impl DockerHost {
             b = b.platform(p);
         }
         self.docker.create_container(Some(b.build()), body).await?;
+        for (path, content) in &spec.files {
+            // upload at "/" with the full path as the tar entry so missing parent directories are created
+            self.put_files(&spec.name, "/", &[(path.trim_start_matches('/').to_string(), content.clone())]).await?;
+        }
         self.docker.start_container(&spec.name, None).await?;
         Ok(())
+    }
+
+    /// Write files (relative path, content) under `dir` in a created/running/stopped container.
+    pub async fn put_files(&self, name: &str, dir: &str, files: &[(String, Vec<u8>)]) -> Result<()> {
+        let mut b = tar::Builder::new(Vec::new());
+        for (path, content) in files {
+            let mut h = tar::Header::new_gnu();
+            h.set_size(content.len() as u64);
+            h.set_mode(0o644);
+            h.set_mtime(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0));
+            b.append_data(&mut h, path, content.as_slice()).map_err(|e| DockerError::Docker(e.to_string()))?;
+        }
+        let data = b.into_inner().map_err(|e| DockerError::Docker(e.to_string()))?;
+        let opts = bollard::query_parameters::UploadToContainerOptionsBuilder::new().path(dir).build();
+        self.docker.upload_to_container(name, Some(opts), bollard::body_full(bytes::Bytes::from(data))).await?;
+        Ok(())
+    }
+
+    /// Read a file or directory tree (relative path, bytes) from a container; files over `max_file` bytes are skipped.
+    pub async fn get_files(&self, name: &str, path: &str, max_file: u64) -> Result<Vec<(String, Vec<u8>)>> {
+        use std::io::Read;
+        let opts = bollard::query_parameters::DownloadFromContainerOptionsBuilder::new().path(path).build();
+        let mut stream = self.docker.download_from_container(name, Some(opts));
+        let mut raw = Vec::new();
+        while let Some(chunk) = stream.next().await {
+            raw.extend_from_slice(&chunk?);
+        }
+        let mut ar = tar::Archive::new(raw.as_slice());
+        let mut out = Vec::new();
+        for entry in ar.entries().map_err(|e| DockerError::Docker(e.to_string()))? {
+            let mut e = entry.map_err(|e| DockerError::Docker(e.to_string()))?;
+            if !e.header().entry_type().is_file() || e.size() > max_file {
+                continue;
+            }
+            let rel = e.path().map_err(|e| DockerError::Docker(e.to_string()))?.to_string_lossy().replace('\\', "/");
+            let mut buf = Vec::new();
+            e.read_to_end(&mut buf).map_err(|e| DockerError::Docker(e.to_string()))?;
+            out.push((rel, buf));
+        }
+        Ok(out)
     }
 
     pub async fn start(&self, name: &str) -> Result<()> {

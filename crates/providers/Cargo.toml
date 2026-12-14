@@ -23,4 +23,5 @@ tiberius = { version = "0.12", default-features = false, features = ["tds73", "r
 tokio-util = { version = "0.7", features = ["compat"] }
 futures-util = "0.3"
 aes-gcm = "0.10"
+zip = { version = "2", default-features = false, features = ["deflate"] }
 pbkdf2 = { version = "0.12", default-features = false, features = ["hmac"] }

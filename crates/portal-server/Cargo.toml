@@ -26,3 +26,4 @@ tower = { version = "0.5", features = ["util"] }
 [dev-dependencies]
 
 http-body-util = "0.1"
+zip = { version = "2", default-features = false, features = ["deflate"] }

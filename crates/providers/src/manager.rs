@@ -316,12 +316,29 @@ impl Manager {
 
     /// Regenerate a key and recreate the containers (keys are baked into container env). Volumes are kept.
     pub async fn regenerate_key(self: &Arc<Self>, id: &str, which: &str) -> Result<Resource> {
+        let w = which.to_string();
+        self.recreate(id, &format!("regenerate {which}"), move |p, r| p.rotate_secret(r, &w)).await
+    }
+
+    /// Change a resource's configuration (e.g. function app settings) and recreate its containers.
+    pub async fn reconfigure(self: &Arc<Self>, id: &str, req: &Value) -> Result<Resource> {
+        let req = req.clone();
+        self.recreate(id, "configure", move |p, r| p.configure(r, &req)).await
+    }
+
+    /// Apply `change` to the resource, then recreate its containers (volumes kept) so it takes effect.
+    async fn recreate(
+        self: &Arc<Self>,
+        id: &str,
+        label: &str,
+        change: impl FnOnce(&dyn ServiceProvider, &mut Resource) -> Result<()>,
+    ) -> Result<Resource> {
         let mut res = self.store.get_resource(id)?;
         let provider = self.provider(&res.rtype)?;
         let was_running = res.properties.get("powerState").and_then(|v| v.as_str()) == Some("Running");
-        provider.rotate_secret(&mut res, which)?;
+        change(provider.as_ref(), &mut res)?;
         self.store.update_resource(&res)?;
-        let op = self.store.start_operation(id, &format!("regenerate {which}"))?;
+        let op = self.store.start_operation(id, label)?;
         let r: Result<()> = async {
             let d = self.docker()?;
             for s in provider.containers(&res).iter().rev() {
