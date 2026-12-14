@@ -63,6 +63,12 @@ impl DockerHost {
         Ok(v.arch.unwrap_or_default())
     }
 
+    /// Memory available to Docker (MB): the whole machine on Linux, the VM size on Docker Desktop.
+    pub async fn memory_mb(&self) -> Result<u64> {
+        let i = self.docker.info().await?;
+        Ok(i.mem_total.unwrap_or(0).max(0) as u64 / (1024 * 1024))
+    }
+
     /// When the portal runs in a container, join the resource network so it can reach siblings by name.
     pub async fn join_network_as_self(&self) -> Result<()> {
         let Ok(me) = std::env::var("HOSTNAME") else { return Ok(()) };

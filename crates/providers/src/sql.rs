@@ -172,6 +172,7 @@ impl ServiceProvider for SqlServer {
         c.keys.insert("sa password".into(), pw.into());
         c.connection_strings.insert("ADO.NET".into(), format!("Server=localhost,{p};User Id=sa;Password={pw};TrustServerCertificate=True;"));
         c.connection_strings.insert("JDBC".into(), format!("jdbc:sqlserver://localhost:{p};user=sa;password={pw};trustServerCertificate=true"));
+        c.connection_strings.insert("ODBC".into(), format!("Driver={{ODBC Driver 18 for SQL Server}};Server=localhost,{p};UID=sa;PWD={pw};TrustServerCertificate=yes;"));
         c.connection_strings.insert("sqlcmd".into(), format!("sqlcmd -S localhost,{p} -U sa -P '{pw}' -C"));
         c
     }
@@ -205,6 +206,47 @@ impl ServiceProvider for SqlServer {
                 )
                 .await?;
                 Ok(DataResponse::json(200, &r["resultSets"][0]))
+            }
+            // ---------- backup / restore (files live in the server's data volume) ----------
+            (["backups"], "GET") => {
+                run_query(res, None, "EXEC master.dbo.xp_create_subdir N'/var/opt/mssql/backup'").await?;
+                let r = run_query(res, None, "EXEC master.dbo.xp_dirtree N'/var/opt/mssql/backup', 1, 1").await?;
+                let files: Vec<Value> = r["resultSets"][0]["rows"].as_array().cloned().unwrap_or_default().iter()
+                    .filter(|row| row[2] == json!(1) && row[0].as_str().is_some_and(|n| n.ends_with(".bak")))
+                    .map(|row| row[0].clone()).collect();
+                Ok(DataResponse::json(200, &json!(files)))
+            }
+            (["databases", db, "backup"], "POST") => {
+                let name = ident(db)?;
+                run_query(res, None, "EXEC master.dbo.xp_create_subdir N'/var/opt/mssql/backup'").await?;
+                let stamp = chrono::Utc::now().format("%Y%m%d-%H%M%S");
+                let file = format!("{}-{stamp}.bak", db.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-').collect::<String>());
+                run_query(res, None, &format!("BACKUP DATABASE {name} TO DISK = N'/var/opt/mssql/backup/{file}' WITH INIT, COMPRESSION")).await?;
+                Ok(DataResponse::json(201, &json!({"file": file})))
+            }
+            (["restore"], "POST") => {
+                let b: Value = serde_json::from_slice(&req.body).map_err(|e| Error::Invalid(e.to_string()))?;
+                let file = b["file"].as_str().unwrap_or("");
+                if file.is_empty() || !file.ends_with(".bak") || !file.chars().all(|c| c.is_ascii_alphanumeric() || "._-".contains(c)) {
+                    return Err(Error::Invalid("file must be a .bak name from the backup list".into()));
+                }
+                let target = b["name"].as_str().unwrap_or("");
+                let t = ident(target)?;
+                let path = format!("/var/opt/mssql/backup/{file}");
+                let fl = run_query(res, None, &format!("RESTORE FILELISTONLY FROM DISK = N'{path}'")).await?;
+                let set = &fl["resultSets"][0];
+                let idx = |n: &str| set["columns"].as_array().and_then(|c| c.iter().position(|x| x == n)).unwrap_or(0);
+                let (ln, ty) = (idx("LogicalName"), idx("Type"));
+                let mut moves = String::new();
+                for (i, row) in set["rows"].as_array().cloned().unwrap_or_default().iter().enumerate() {
+                    let logical = row[ln].as_str().unwrap_or_default().replace('\'', "''");
+                    let ext = if row[ty] == "L" { "ldf" } else if i == 0 { "mdf" } else { "ndf" };
+                    let safe: String = target.chars().filter(|c| c.is_ascii_alphanumeric() || *c == '_').collect();
+                    moves.push_str(&format!(", MOVE N'{logical}' TO N'/var/opt/mssql/data/{safe}_{i}.{ext}'"));
+                }
+                let replace = if b["overwrite"] == json!(true) { ", REPLACE" } else { "" };
+                run_query(res, None, &format!("RESTORE DATABASE {t} FROM DISK = N'{path}' WITH RECOVERY{moves}{replace}")).await?;
+                Ok(DataResponse::json(200, &json!({"restored": target})))
             }
             (["query"], "POST") => {
                 let b: Value = serde_json::from_slice(&req.body).map_err(|e| Error::Invalid(e.to_string()))?;

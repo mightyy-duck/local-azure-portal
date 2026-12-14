@@ -9,6 +9,8 @@ import { Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { apis, SUB } from '../api'
 import { ServiceIcon } from '../icons'
 import { DeleteGroupDialog } from './DeleteGroupDialog'
+import { TagsEditor } from './TagsEditor'
+import { notify } from '../events'
 import { Card, friendlyType, Loading, resourceLink, StatusBadge } from '../ui'
 
 export function ResourceGroup() {
@@ -58,7 +60,7 @@ export function ResourceGroup() {
             <Text style={{ color: tokens.colorNeutralForeground3 }}>Subscription ID</Text><Text>{SUB}</Text>
             <Text style={{ color: tokens.colorNeutralForeground3 }}>Location</Text><Text>{group.location}</Text>
             <Text style={{ color: tokens.colorNeutralForeground3 }}>Tags</Text>
-            <Text>{Object.keys(group.tags).length ? Object.entries(group.tags).map(([k, v]) => `${k}: ${v}`).join(', ') : '—'}</Text>
+            <TagsEditor tags={group.tags} onSave={t => apis.putGroup(group.name, group.location, t).then(() => { notify('success', 'Tags saved'); groups.refetch() }).catch((e: Error) => notify('error', 'Could not save tags', e.message))} />
           </div>
         </Card>
         <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>

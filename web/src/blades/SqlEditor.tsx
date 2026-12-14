@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button, Input, MessageBar, MessageBarBody, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Text, Textarea, Select,
 } from '@fluentui/react-components'
-import { Play, Plus, Trash2 } from 'lucide-react'
+import { Archive, Play, Plus, RotateCcw, Trash2 } from 'lucide-react'
 import { dataCall, Resource } from '../api'
 import { notify } from '../events'
 import { Card } from '../ui'
@@ -53,6 +53,26 @@ export default function SqlEditor({ resource: r }: { resource: Resource }) {
     if (row[3]) tables.get(key)!.cols.push(`${row[3]} (${row[4]})`)
   }
   const system = ['master', 'tempdb', 'model', 'msdb']
+  const backups = useQuery({ queryKey: ['sqlbackups', r.id], queryFn: () => dataCall<string[]>(r, 'backups'), retry: false })
+  const backup = useMutation({
+    mutationFn: (n: string) => dataCall<{ file: string }>(r, `databases/${encodeURIComponent(n)}/backup`, { method: 'POST' }),
+    onSuccess: res => { notify('success', 'Backup created', res.file); qc.invalidateQueries({ queryKey: ['sqlbackups', r.id] }) },
+    onError: (e: Error) => notify('error', 'Backup failed', e.message),
+  })
+  const restore = useMutation({
+    mutationFn: ({ file, name, overwrite }: { file: string; name: string; overwrite: boolean }) =>
+      dataCall(r, 'restore', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ file, name, overwrite }) }),
+    onSuccess: (_, v) => { notify('success', `Restored as ${v.name}`); qc.invalidateQueries({ queryKey: ['sqldbs', r.id] }) },
+    onError: (e: Error) => notify('error', 'Restore failed', e.message),
+  })
+  const doRestore = (file: string) => {
+    const guess = file.replace(/-\d{8}-\d{6}\.bak$/, '') + '_restored'
+    const name = prompt('Restore as database name (use an existing name to overwrite it):', guess)
+    if (!name) return
+    const exists = dbNames.includes(name)
+    if (exists && !confirm(`Database ${name} exists. Overwrite it with the backup?`)) return
+    restore.mutate({ file, name, overwrite: exists })
+  }
 
   return (
     <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
@@ -65,10 +85,20 @@ export default function SqlEditor({ resource: r }: { resource: Resource }) {
         {dbNames.map(n => (
           <div key={n} onClick={() => setDb(n)} style={{ display: 'flex', justifyContent: 'space-between', cursor: 'pointer', padding: '2px 4px', fontWeight: n === db ? 600 : 400 }}>
             <span>{n}</span>
+            {!system.includes(n) && <Button size="small" appearance="subtle" icon={<Archive />} aria-label={`Back up ${n}`} title="Back up" disabled={backup.isPending}
+              onClick={e => { e.stopPropagation(); backup.mutate(n) }} />}
             {!system.includes(n) && <Button size="small" appearance="subtle" icon={<Trash2 />} aria-label={`Drop ${n}`}
               onClick={e => { e.stopPropagation(); if (confirm(`Drop database ${n}? This deletes its data.`)) drop.mutate(n) }} />}
           </div>
         ))}
+        <Text weight="semibold">Backups</Text>
+        {(backups.data ?? []).map(f => (
+          <div key={f} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 12 }}>
+            <span style={{ overflowWrap: 'anywhere' }}>{f}</span>
+            <Button size="small" appearance="subtle" icon={<RotateCcw />} aria-label={`Restore ${f}`} title="Restore" disabled={restore.isPending} onClick={() => doRestore(f)} />
+          </div>
+        ))}
+        {backups.data?.length === 0 && <Text size={200}>No backups yet. Use the archive icon next to a database.</Text>}
         <Text weight="semibold">Objects in {db}</Text>
         {[...tables.entries()].map(([name, t]) => (
           <details key={name}><summary style={{ cursor: 'pointer' }}>{name} <Text size={100}>{t.type === 'VIEW' ? '(view)' : ''}</Text></summary>

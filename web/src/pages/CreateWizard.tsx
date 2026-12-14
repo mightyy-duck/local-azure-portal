@@ -7,6 +7,7 @@ import {
 import { apis, SchemaProp } from '../api'
 import { notify } from '../events'
 import { Card, Loading, PageHeader } from '../ui'
+import { useMemoryBudget } from './MemoryBudget'
 import { ServiceIcon } from '../icons'
 
 const STEPS = ['basics', 'config', 'tags', 'review'] as const
@@ -14,6 +15,7 @@ const STEPS = ['basics', 'config', 'tags', 'review'] as const
 export function CreateWizard() {
   const { ns, rtype } = useParams({ from: '/create/$ns/$rtype' })
   const { rg: presetRg } = useSearch({ from: '/create/$ns/$rtype' })
+  const budget = useMemoryBudget()
   const type = `${ns}/${rtype}`
   const nav = useNavigate()
   const qc = useQueryClient()
@@ -75,7 +77,7 @@ export function CreateWizard() {
               <Field label="Name" required validationMessage={name && !nameOk ? 'Use letters, digits, - and _ (max 63)' : undefined}>
                 <Input value={name} onChange={(_, d) => setName(d.value)} placeholder="my-resource" />
               </Field>
-              <Text size={200}>Estimated memory: ~{item.est_ram_mb} MB</Text>
+              <Text size={200}>Estimated memory: ~{item.est_ram_mb} MB while running{budget.totalMb && budget.usedMb + item.est_ram_mb > budget.totalMb * 0.7 ? ` - warning: running resources already use about ${(budget.usedMb / 1024).toFixed(1)} GB of the ${(budget.totalMb / 1024).toFixed(1)} GB available to Docker. Stop something first, or expect swapping.` : ''}</Text>
             </div>
           )}
           {step === 'config' && (

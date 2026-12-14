@@ -2,8 +2,8 @@ import { Fragment, Suspense, useState } from 'react'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, DialogTrigger, Field, Input,
-  MessageBar, MessageBarBody, Spinner, Text, tokens, Checkbox,
+  Badge, Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, DialogTrigger, Field, Input,
+  MessageBar, MessageBarBody, Spinner, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Text, tokens, Checkbox,
 } from '@fluentui/react-components'
 import { Copy, ExternalLink, Eye, EyeOff, Play, RefreshCw, Repeat, Square, Trash2 } from 'lucide-react'
 import { apis, parseId, Resource } from '../api'
@@ -11,6 +11,7 @@ import { notify, useProgress } from '../events'
 import { Card, Loading, StatusBadge, friendlyType } from '../ui'
 import { providerBlades } from '../blades/registry'
 import { ServiceIcon } from '../icons'
+import { TagsEditor } from './TagsEditor'
 
 export function ResourceBlade() {
   const { rg, ns, rtype, name } = useParams({ from: '/resource/$rg/$ns/$rtype/$name' })
@@ -46,6 +47,7 @@ export function ResourceBlade() {
     { key: 'overview', title: 'Overview' },
     { key: 'connection', title: 'Connection' },
     ...extra.map(b => ({ key: b.key, title: b.title })),
+    { key: 'activity', title: 'Activity log' },
     { key: 'logs', title: 'Logs' },
   ]
   const active = tabs.find(t => t.key === blade) ?? tabs[0]
@@ -83,6 +85,7 @@ export function ResourceBlade() {
           {active.key === 'overview' && <Overview r={r} />}
           {active.key === 'connection' && <ConnectionBlade r={r} disabled={busy || state === 'Failed'} />}
           {active.key === 'logs' && <LogsBlade r={r} disabled={busy} />}
+          {active.key === 'activity' && <ResourceActivity r={r} />}
           {ExtraBlade && <Suspense fallback={<Loading />}><ExtraBlade resource={r} /></Suspense>}
         </div>
       </section>
@@ -124,6 +127,12 @@ function Overview({ r }: { r: Resource }) {
   const catalog = useQuery({ queryKey: ['catalog'], queryFn: apis.catalog })
   const item = catalog.data?.find(c => c.resource_type.toLowerCase() === r.type.toLowerCase())
   const pr = r.properties
+  const qc = useQueryClient()
+  const saveTags = useMutation({
+    mutationFn: (tags: Record<string, string>) => apis.putResource(p.rg, r.type, r.name, { tags }),
+    onSuccess: () => { notify('success', 'Tags saved'); qc.invalidateQueries({ queryKey: ['resource', r.id.toLowerCase()] }); qc.invalidateQueries({ queryKey: ['resources'] }) },
+    onError: (e: Error) => notify('error', 'Could not save tags', e.message),
+  })
   const essentials: [string, React.ReactNode][] = [
     ['Resource group', <Link key="rg" to="/group/$rg" params={{ rg: p.rg }}>{p.rg}</Link>],
     ['Status', <StatusBadge key="s" r={r} />],
@@ -133,7 +142,7 @@ function Overview({ r }: { r: Resource }) {
     ['Resource ID', <CopyValue key="rid" value={r.id} label="Resource ID" />],
     ...(pr.version ? [['Version', String(pr.version)] as [string, string]] : []),
     ...(pr.protocol ? [['Protocol', String(pr.protocol).toUpperCase()] as [string, string]] : []),
-    ['Tags', Object.keys(r.tags).length ? Object.entries(r.tags).map(([k, v]) => `${k}: ${v}`).join(', ') : '—'],
+    ['Tags', <TagsEditor key="tags" tags={r.tags} saving={saveTags.isPending} onSave={t => saveTags.mutate(t)} />],
   ]
   const endpoints = Object.entries(conn.data?.endpoints ?? {}).filter(([k, v]) => isCopyable(k, v))
   const ports = Object.entries((pr.ports ?? {}) as Record<string, number>)
@@ -219,6 +228,29 @@ export function ConnectionBlade({ r, disabled }: { r: Resource; disabled: boolea
         {canRegenerate && !data.keys.key2 && <Button disabled={regen.isPending} onClick={() => regen.mutate('key2')}>Create second key (key2)</Button>}
         {Object.entries(data.connection_strings).map(([k, v]) => <CopyRow key={k} label={`Connection string: ${k}`} value={v} secret />)}
       </div>
+    </Card>
+  )
+}
+
+function ResourceActivity({ r }: { r: Resource }) {
+  const { data, isLoading } = useQuery({ queryKey: ['operations'], queryFn: apis.operations, refetchInterval: 5000 })
+  if (isLoading) return <Loading />
+  const mine = (data ?? []).filter(o => o.resource_id.toLowerCase() === r.id.toLowerCase())
+  return (
+    <Card style={{ padding: 0 }}>
+      <Table aria-label="Activity log">
+        <TableHeader><TableRow><TableHeaderCell>Time</TableHeaderCell><TableHeaderCell>Operation</TableHeaderCell><TableHeaderCell>Status</TableHeaderCell><TableHeaderCell>Message</TableHeaderCell></TableRow></TableHeader>
+        <TableBody>
+          {mine.map(o => (
+            <TableRow key={o.id}>
+              <TableCell>{new Date(o.started).toLocaleString()}</TableCell><TableCell>{o.kind}</TableCell>
+              <TableCell><Badge appearance="tint" color={o.status === 'Succeeded' ? 'success' : o.status === 'Failed' ? 'danger' : 'warning'}>{o.status}</Badge></TableCell>
+              <TableCell>{o.status === 'Failed' ? o.message : ''}</TableCell>
+            </TableRow>
+          ))}
+        </TableBody>
+      </Table>
+      {mine.length === 0 && <div style={{ padding: 12 }}><Text>No operations recorded for this resource.</Text></div>}
     </Card>
   )
 }

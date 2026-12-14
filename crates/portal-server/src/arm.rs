@@ -117,7 +117,8 @@ fn group_json(g: &portal_core::ResourceGroup) -> Value {
 async fn health(State(m): State<S>) -> Json<Value> {
     let ok = m.docker.ping().await.is_ok();
     let arch = if ok { m.docker.arch().await.unwrap_or_default() } else { String::new() };
-    Json(json!({"status": "ok", "docker": ok, "dockerArch": arch, "version": env!("CARGO_PKG_VERSION")}))
+    let mem = if ok { m.docker.memory_mb().await.unwrap_or(0) } else { 0 };
+    Json(json!({"status": "ok", "docker": ok, "dockerArch": arch, "dockerMemoryMb": mem, "version": env!("CARGO_PKG_VERSION")}))
 }
 async fn catalog(State(m): State<S>) -> Json<Value> {
     Json(json!({"value": m.catalog()}))

@@ -63,7 +63,7 @@ export function parseId(id: string) {
 }
 
 export const apis = {
-  health: () => api<{ docker: boolean; dockerArch: string; version: string }>('/api/health'),
+  health: () => api<{ docker: boolean; dockerArch: string; dockerMemoryMb: number; version: string }>('/api/health'),
   catalog: () => api<{ value: CatalogItem[] }>('/api/catalog').then(r => r.value),
   groups: () => api<{ value: Group[] }>(`${base}/resourcegroups`).then(r => r.value),
   putGroup: (name: string, location = 'local', tags: Record<string, string> = {}) =>

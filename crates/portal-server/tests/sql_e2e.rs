@@ -51,7 +51,22 @@ async fn sql_server_query_editor_flow() {
     let (_, _, v) = a.call("GET", &format!("{d}/databases/shop/objects"), None).await;
     assert!(v["rows"].as_array().unwrap().iter().any(|r| r[1] == "items" && r[3] == "price"), "{v}");
 
+    // backup -> list -> restore under a new name -> data is back
+    let (c, _, v) = a.call("POST", &format!("{d}/databases/shop/backup"), None).await;
+    assert_eq!(c, 201, "{v}");
+    let file = v["file"].as_str().unwrap().to_string();
+    let (_, _, v) = a.call("GET", &format!("{d}/backups"), None).await;
+    assert!(v.as_array().unwrap().iter().any(|f| f == file.as_str()), "{v}");
+    let (c, _, v) = a.call("POST", &format!("{d}/restore"), Some(json!({"file": file, "name": "shop_copy"}))).await;
+    assert_eq!(c, 200, "{v}");
+    let (_, _, v) = a.call("POST", &format!("{d}/query"), Some(q("shop_copy", "SELECT COUNT(*) FROM items"))).await;
+    assert_eq!(v["resultSets"][0]["rows"][0][0], 2, "{v}");
+    let (c, _, _) = a.call("POST", &format!("{d}/restore"), Some(json!({"file": "../etc/passwd", "name": "x"}))).await;
+    assert_eq!(c, 400);
+    assert_eq!(a.call("DELETE", &format!("{d}/databases/shop_copy"), None).await.0, 204);
+
     let (_, _, k) = a.call("POST", &format!("{url}/listKeys"), None).await;
+    assert!(k["connection_strings"]["ODBC"].as_str().unwrap().contains("ODBC Driver 18"));
     assert!(k["connection_strings"]["ADO.NET"].as_str().unwrap().contains("TrustServerCertificate"));
 
     assert_eq!(a.call("DELETE", &format!("{d}/databases/shop"), None).await.0, 204);
