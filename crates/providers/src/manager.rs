@@ -71,6 +71,19 @@ impl Manager {
         name: &str,
         body: &Value,
     ) -> Result<(Resource, Option<Operation>)> {
+        self.put_resource_with(sub, rg, rtype, name, body, None).await
+    }
+
+    /// Like [`put_resource`], optionally restoring previously exported `secrets` (keys/passwords).
+    pub async fn put_resource_with(
+        self: &Arc<Self>,
+        sub: &str,
+        rg: &str,
+        rtype: &str,
+        name: &str,
+        body: &Value,
+        secrets: Option<Value>,
+    ) -> Result<(Resource, Option<Operation>)> {
         ids::validate_name(name)?;
         let provider = self.provider(rtype)?;
         let canonical = provider.info().resource_type;
@@ -102,6 +115,12 @@ impl Manager {
             return Err(Error::Invalid("this service requires accepting its license terms (properties.acceptEula=true)".into()));
         }
         provider.prepare(&mut res, &props)?;
+        res.set_prop("spec", props.clone()); // the create request, kept so the environment can be exported
+        if let Some(Value::Object(restored)) = secrets {
+            for (k, v) in restored {
+                res.set_secret(&k, v);
+            }
+        }
         self.require_docker().await?; // fail fast if Docker is down
         self.store.insert_resource(&res)?;
         let op = self.store.start_operation(&id, "create")?;

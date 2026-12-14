@@ -7,7 +7,7 @@ import {
 } from '@fluentui/react-components'
 import {
   Alert24Regular, Add24Regular, AppsListDetail24Regular, Home24Regular, Navigation24Regular, Search20Regular,
-  WeatherMoon24Regular, WeatherSunny24Regular, FolderOpen24Regular, History24Regular, Dismiss16Regular,
+  WeatherMoon24Regular, WeatherSunny24Regular, FolderOpen24Regular, History24Regular, Dismiss16Regular, ArrowSync24Regular,
 } from '@fluentui/react-icons'
 import { apis } from './api'
 import { clearNotices, markAllRead, useNotices } from './events'
@@ -44,6 +44,7 @@ const NAV = [
   { to: '/resources', label: 'All resources', icon: <AppsListDetail24Regular /> },
   { to: '/groups', label: 'Resource groups', icon: <FolderOpen24Regular /> },
   { to: '/activity', label: 'Activity log', icon: <History24Regular /> },
+  { to: '/environment', label: 'Environment', icon: <ArrowSync24Regular /> },
 ]
 
 function Notifications() {

@@ -26,6 +26,8 @@ pub fn router(m: S) -> Router {
         .route("/api/operations", get(operations))
         .route("/api/operations/{id}", get(operation))
         .route("/api/events", get(events))
+        .route("/api/environment/export", post(env_export))
+        .route("/api/environment/import", post(env_import))
         // ARM-style API (path segments are normalised to lower case, see `normalize`)
         .route("/subscriptions", get(list_subs))
         .route("/subscriptions/{sub}", get(get_sub))
@@ -278,4 +280,35 @@ async fn data_plane(
         out.body,
     )
         .into_response())
+}
+
+#[derive(Deserialize, Default)]
+struct ExportReq {
+    #[serde(default)]
+    groups: Option<Vec<String>>,
+    #[serde(default, rename = "includeSecrets")]
+    include_secrets: bool,
+    passphrase: Option<String>,
+}
+async fn env_export(State(m): State<S>, Json(q): Json<ExportReq>) -> ApiResult<Response> {
+    let doc = m.export_environment(q.groups.as_deref(), q.include_secrets, q.passphrase.as_deref())?;
+    Ok((
+        [(header::CONTENT_DISPOSITION, "attachment; filename=\"environment.localazure.json\"")],
+        Json(doc),
+    )
+        .into_response())
+}
+#[derive(Deserialize)]
+struct ImportReq {
+    environment: Value,
+    passphrase: Option<String>,
+    #[serde(default, rename = "dryRun")]
+    dry_run: bool,
+}
+async fn env_import(State(m): State<S>, Json(q): Json<ImportReq>) -> ApiResult<Json<Value>> {
+    if !q.dry_run {
+        m.docker.ping().await.map_err(|_| Error::Docker("Docker is not available. Is Docker running?".into()))?;
+    }
+    let report = m.import_environment(&q.environment, q.passphrase.as_deref(), q.dry_run).await?;
+    Ok(Json(json!({"items": report})))
 }
