@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react'
 import { Link, useNavigate, useSearch } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { Button, Input, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Text } from '@fluentui/react-components'
-import { Add20Regular, ArrowClockwise20Regular } from '@fluentui/react-icons'
+import { Plus, RefreshCw } from 'lucide-react'
 import { apis } from '../api'
 import { ServiceIcon } from '../icons'
 import { Card, friendlyType, Loading, PageHeader, resourceLink, StatusBadge } from '../ui'
@@ -20,8 +20,8 @@ export function AllResources() {
   return (
     <>
       <PageHeader title="All resources" actions={<>
-        <Button icon={<Add20Regular />} appearance="primary" onClick={() => nav({ to: '/create', search: { rg: '' } })}>Create</Button>
-        <Button icon={<ArrowClockwise20Regular />} onClick={() => refetch()}>Refresh</Button>
+        <Button icon={<Plus />} appearance="primary" onClick={() => nav({ to: '/create', search: { rg: '' } })}>Create</Button>
+        <Button icon={<RefreshCw />} onClick={() => refetch()}>Refresh</Button>
       </>} />
       <div style={{ padding: '0 24px 24px', display: 'grid', gap: 12 }}>
         <Input placeholder="Filter for any field…" value={filter} onChange={(_, d) => setFilter(d.value)} style={{ maxWidth: 360 }} />

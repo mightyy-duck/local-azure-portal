@@ -4,10 +4,7 @@ import {
   Button, Input, MessageBar, MessageBarBody, Tab, TabList, Table, TableBody, TableCell, TableHeader, TableHeaderCell,
   TableRow, Text, Textarea, tokens,
 } from '@fluentui/react-components'
-import {
-  ArrowDownload20Regular, ArrowUpload20Regular, Delete20Regular, Folder20Regular, Add20Regular, Document20Regular,
-  ArrowClockwise20Regular,
-} from '@fluentui/react-icons'
+import { Download, FileText, Folder, Plus, RefreshCw, Trash2, Upload } from 'lucide-react'
 import { dataCall, dataUrl, Resource } from '../api'
 import { notify } from '../events'
 import { Card } from '../ui'
@@ -46,14 +43,14 @@ function NameList({ title, items, selected, onSelect, onCreate, onDelete }: {
       <Text weight="semibold" block style={{ padding: 4 }}>{title}</Text>
       <form onSubmit={e => { e.preventDefault(); if (name) { onCreate(name); setName('') } }} style={{ display: 'flex', gap: 4, marginBottom: 8 }}>
         <Input size="small" value={name} onChange={(_, d) => setName(d.value)} placeholder="new name" style={{ flex: 1 }} />
-        <Button size="small" icon={<Add20Regular />} type="submit" aria-label={`Add ${title}`} />
+        <Button size="small" icon={<Plus />} type="submit" aria-label={`Add ${title}`} />
       </form>
       {items.length === 0 && <Text size={200}>None</Text>}
       {items.map(n => (
         <div key={n} onClick={() => onSelect(n)} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '2px 8px', cursor: 'pointer',
           background: n === selected ? tokens.colorNeutralBackground1Selected : undefined }}>
           <span>{n}</span>
-          <Button size="small" appearance="subtle" icon={<Delete20Regular />} aria-label={`Delete ${n}`} onClick={e => { e.stopPropagation(); if (confirm(`Delete ${n}?`)) onDelete(n) }} />
+          <Button size="small" appearance="subtle" icon={<Trash2 />} aria-label={`Delete ${n}`} onClick={e => { e.stopPropagation(); if (confirm(`Delete ${n}?`)) onDelete(n) }} />
         </div>
       ))}
     </Card>
@@ -97,8 +94,8 @@ function Blobs({ r }: { r: Resource }) {
             <Text weight="semibold">{container}/{prefix}</Text>
             {prefix && <Button size="small" onClick={() => setPrefix(prefix.replace(/[^/]*\/$/, ''))}>Up</Button>}
             <input ref={file} type="file" hidden onChange={e => { const f = e.target.files?.[0]; if (f) upload.mutate(f); e.target.value = '' }} />
-            <Button size="small" icon={<ArrowUpload20Regular />} onClick={() => file.current?.click()}>Upload</Button>
-            <Button size="small" icon={<ArrowClockwise20Regular />} onClick={refresh}>Refresh</Button>
+            <Button size="small" icon={<Upload />} onClick={() => file.current?.click()}>Upload</Button>
+            <Button size="small" icon={<RefreshCw />} onClick={refresh}>Refresh</Button>
           </Toolbar>
           <Card style={{ padding: 0 }}>
             <Table size="small" aria-label="Blobs">
@@ -106,16 +103,16 @@ function Blobs({ r }: { r: Resource }) {
               <TableBody>
                 {(blobs.data?.prefixes ?? []).map(p => (
                   <TableRow key={p} onClick={() => setPrefix(p)} style={{ cursor: 'pointer' }}>
-                    <TableCell><Folder20Regular /> {p.slice(prefix.length)}</TableCell><TableCell /><TableCell /><TableCell />
+                    <TableCell><Folder /> {p.slice(prefix.length)}</TableCell><TableCell /><TableCell /><TableCell />
                   </TableRow>
                 ))}
                 {(blobs.data?.blobs ?? []).map(b => (
                   <TableRow key={b.name}>
-                    <TableCell><Document20Regular /> <a href="#" onClick={e => { e.preventDefault(); open(b.name) }}>{b.name.slice(prefix.length)}</a></TableCell>
+                    <TableCell><FileText /> <a href="#" onClick={e => { e.preventDefault(); open(b.name) }}>{b.name.slice(prefix.length)}</a></TableCell>
                     <TableCell>{b.size?.toLocaleString()} B</TableCell><TableCell>{b.lastModified}</TableCell>
                     <TableCell>
-                      <a href={dataUrl(r, `containers/${container}/blob?name=${encodeURIComponent(b.name)}`)} download={b.name.split('/').pop()}><Button size="small" appearance="subtle" icon={<ArrowDownload20Regular />} aria-label={`Download ${b.name}`} /></a>
-                      <Button size="small" appearance="subtle" icon={<Delete20Regular />} aria-label={`Delete ${b.name}`} onClick={() => confirm(`Delete ${b.name}?`) && delB.mutate(b.name)} />
+                      <a href={dataUrl(r, `containers/${container}/blob?name=${encodeURIComponent(b.name)}`)} download={b.name.split('/').pop()}><Button size="small" appearance="subtle" icon={<Download />} aria-label={`Download ${b.name}`} /></a>
+                      <Button size="small" appearance="subtle" icon={<Trash2 />} aria-label={`Delete ${b.name}`} onClick={() => confirm(`Delete ${b.name}?`) && delB.mutate(b.name)} />
                     </TableCell>
                   </TableRow>
                 ))}
@@ -152,7 +149,7 @@ function Queues({ r }: { r: Resource }) {
             <Input value={text} onChange={(_, d) => setText(d.value)} placeholder="Message text" style={{ minWidth: 280 }} />
             <Button appearance="primary" disabled={!text || send.isPending} onClick={() => send.mutate()}>Add message</Button>
             <Button onClick={() => confirm('Clear all messages?') && clear.mutate()}>Clear queue</Button>
-            <Button icon={<ArrowClockwise20Regular />} onClick={refresh}>Refresh</Button>
+            <Button icon={<RefreshCw />} onClick={refresh}>Refresh</Button>
           </Toolbar>
           <Card style={{ padding: 0 }}>
             <Table size="small" aria-label="Messages">
@@ -189,14 +186,14 @@ function Tables({ r }: { r: Resource }) {
         {table && <>
           <Toolbar>
             <Input value={filter} onChange={(_, d) => setFilter(d.value)} placeholder="OData filter, e.g. PartitionKey eq 'p1'" style={{ minWidth: 320 }} />
-            <Button icon={<ArrowClockwise20Regular />} onClick={refresh}>Query</Button>
+            <Button icon={<RefreshCw />} onClick={refresh}>Query</Button>
           </Toolbar>
           <Card style={{ padding: 0, overflow: 'auto' }}>
             <Table size="small" aria-label="Entities">
               <TableHeader><TableRow>{cols.map(c => <TableHeaderCell key={c}>{c}</TableHeaderCell>)}<TableHeaderCell /></TableRow></TableHeader>
               <TableBody>{(ents.data ?? []).map((e, i): React.ReactNode => (
                 <TableRow key={i}>{cols.map(c => <TableCell key={c}>{String(e[c] ?? '')}</TableCell>)}
-                  <TableCell><Button size="small" appearance="subtle" icon={<Delete20Regular />} aria-label="Delete entity" onClick={() => delE.mutate(e)} /></TableCell></TableRow>))}
+                  <TableCell><Button size="small" appearance="subtle" icon={<Trash2 />} aria-label="Delete entity" onClick={() => delE.mutate(e)} /></TableCell></TableRow>))}
               </TableBody>
             </Table>
             {ents.data?.length === 0 && <div style={{ padding: 12 }}><Text>No entities.</Text></div>}

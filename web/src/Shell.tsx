@@ -5,10 +5,7 @@ import {
   Badge, Button, Input, makeStyles, mergeClasses, MessageBar, MessageBarBody, Popover, PopoverSurface, PopoverTrigger,
   Text, tokens, Tooltip,
 } from '@fluentui/react-components'
-import {
-  Alert24Regular, Add24Regular, AppsListDetail24Regular, Home24Regular, Navigation24Regular, Search20Regular,
-  WeatherMoon24Regular, WeatherSunny24Regular, History24Regular, Dismiss16Regular, ArrowSync24Regular,
-} from '@fluentui/react-icons'
+import { Bell, History, House, List, Menu, Moon, Plus, RefreshCcw, Search, Sun, X } from 'lucide-react'
 import { apis } from './api'
 import { clearNotices, markAllRead, useNotices } from './events'
 import { toggleTheme, useTheme } from './theme'
@@ -40,12 +37,12 @@ const useStyles = makeStyles({
 })
 
 const NAV = [
-  { to: '/', label: 'Home', icon: <Home24Regular /> },
-  { to: '/create', label: 'Create a resource', icon: <Add24Regular /> },
-  { to: '/resources', label: 'All resources', icon: <AppsListDetail24Regular /> },
+  { to: '/', label: 'Home', icon: <House /> },
+  { to: '/create', label: 'Create a resource', icon: <Plus /> },
+  { to: '/resources', label: 'All resources', icon: <List /> },
   { to: '/groups', label: 'Resource groups', icon: <ServiceIcon type="resourcegroup" size={24} /> },
-  { to: '/activity', label: 'Activity log', icon: <History24Regular /> },
-  { to: '/environment', label: 'Environment', icon: <ArrowSync24Regular /> },
+  { to: '/activity', label: 'Activity log', icon: <History /> },
+  { to: '/environment', label: 'Environment', icon: <RefreshCcw /> },
 ]
 
 function Notifications() {
@@ -57,14 +54,14 @@ function Notifications() {
       <PopoverTrigger disableButtonEnhancement>
         <Tooltip content="Notifications" relationship="label">
           <Button appearance="transparent" className={s.topBtn} aria-label="Notifications"
-            icon={<span style={{ position: 'relative', display: 'inline-flex' }}><Alert24Regular />
+            icon={<span style={{ position: 'relative', display: 'inline-flex' }}><Bell />
               {unread > 0 && <Badge size="extra-small" color="danger" style={{ position: 'absolute', top: -2, right: -2 }} />}</span>} />
         </Tooltip>
       </PopoverTrigger>
       <PopoverSurface style={{ width: 360, maxHeight: 420, overflow: 'auto', padding: 0 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 12px', alignItems: 'center' }}>
           <Text weight="semibold">Notifications</Text>
-          <Button size="small" appearance="subtle" icon={<Dismiss16Regular />} onClick={clearNotices}>Clear</Button>
+          <Button size="small" appearance="subtle" icon={<X />} onClick={clearNotices}>Clear</Button>
         </div>
         {notices.length === 0 && <div className={s.notice}><Text>No notifications</Text></div>}
         {notices.map(n => (
@@ -92,16 +89,16 @@ export function Shell() {
   return (
     <div className={s.root}>
       <header className={s.top}>
-        <Button appearance="transparent" className={s.topBtn} aria-label="Toggle navigation" icon={<Navigation24Regular />} onClick={() => setOpen(o => !o)} />
+        <Button appearance="transparent" className={s.topBtn} aria-label="Toggle navigation" icon={<Menu />} onClick={() => setOpen(o => !o)} />
         <Link to="/" className={s.brand}>Local Azure Portal</Link>
         <form className={s.search} onSubmit={e => { e.preventDefault(); nav({ to: '/resources', search: { q } }) }}>
-          <Input value={q} onChange={(_, d) => setQ(d.value)} placeholder="Search resources" contentBefore={<Search20Regular />} style={{ width: '100%' }} />
+          <Input value={q} onChange={(_, d) => setQ(d.value)} placeholder="Search resources" contentBefore={<Search />} style={{ width: '100%' }} />
         </form>
         <div style={{ flex: 1 }} />
         <Notifications />
         <Tooltip content={mode === 'dark' ? 'Light theme' : 'Dark theme'} relationship="label">
           <Button appearance="transparent" className={s.topBtn} aria-label="Toggle theme" onClick={toggleTheme}
-            icon={mode === 'dark' ? <WeatherSunny24Regular /> : <WeatherMoon24Regular />} />
+            icon={mode === 'dark' ? <Sun /> : <Moon />} />
         </Tooltip>
       </header>
       <div className={s.body}>

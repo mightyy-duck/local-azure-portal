@@ -3,7 +3,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button, Input, MessageBar, MessageBarBody, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Text, Textarea, Select,
 } from '@fluentui/react-components'
-import { Add20Regular, Delete20Regular, Play20Regular } from '@fluentui/react-icons'
+import { Play, Plus, Trash2 } from 'lucide-react'
 import { dataCall, Resource } from '../api'
 import { notify } from '../events'
 import { Card } from '../ui'
@@ -60,12 +60,12 @@ export default function SqlEditor({ resource: r }: { resource: Resource }) {
         <Text weight="semibold">Databases</Text>
         <form onSubmit={e => { e.preventDefault(); if (newDb) create.mutate() }} style={{ display: 'flex', gap: 4 }}>
           <Input size="small" value={newDb} onChange={(_, d) => setNewDb(d.value)} placeholder="new database" style={{ flex: 1 }} />
-          <Button size="small" icon={<Add20Regular />} type="submit" aria-label="Create database" />
+          <Button size="small" icon={<Plus />} type="submit" aria-label="Create database" />
         </form>
         {dbNames.map(n => (
           <div key={n} onClick={() => setDb(n)} style={{ display: 'flex', justifyContent: 'space-between', cursor: 'pointer', padding: '2px 4px', fontWeight: n === db ? 600 : 400 }}>
             <span>{n}</span>
-            {!system.includes(n) && <Button size="small" appearance="subtle" icon={<Delete20Regular />} aria-label={`Drop ${n}`}
+            {!system.includes(n) && <Button size="small" appearance="subtle" icon={<Trash2 />} aria-label={`Drop ${n}`}
               onClick={e => { e.stopPropagation(); if (confirm(`Drop database ${n}? This deletes its data.`)) drop.mutate(n) }} />}
           </div>
         ))}
@@ -81,7 +81,7 @@ export default function SqlEditor({ resource: r }: { resource: Resource }) {
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
             <Text>Database:</Text>
             <Select value={db} onChange={(_, d) => setDb(d.value)}>{dbNames.map(n => <option key={n}>{n}</option>)}</Select>
-            <Button appearance="primary" icon={<Play20Regular />} disabled={run.isPending} onClick={() => run.mutate()}>{run.isPending ? 'Running…' : 'Run (Ctrl+Enter)'}</Button>
+            <Button appearance="primary" icon={<Play />} disabled={run.isPending} onClick={() => run.mutate()}>{run.isPending ? 'Running…' : 'Run (Ctrl+Enter)'}</Button>
           </div>
           <Textarea ref={area} value={sql} onChange={(_, d) => setSql(d.value)} rows={10} resize="vertical" spellCheck={false}
             style={{ width: '100%', fontFamily: 'Consolas, monospace' }}

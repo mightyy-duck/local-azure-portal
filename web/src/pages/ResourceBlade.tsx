@@ -5,9 +5,7 @@ import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, DialogTrigger, Field, Input,
   MessageBar, MessageBarBody, Spinner, Text, tokens, Checkbox,
 } from '@fluentui/react-components'
-import {
-  ArrowClockwise20Regular, Delete20Regular, Play20Regular, Stop20Regular, ArrowRepeatAll20Regular, Copy20Regular, Eye20Regular, EyeOff20Regular,
-} from '@fluentui/react-icons'
+import { Copy, Eye, EyeOff, Play, RefreshCw, Repeat, Square, Trash2 } from 'lucide-react'
 import { apis, parseId, Resource } from '../api'
 import { notify, useProgress } from '../events'
 import { Card, Loading, StatusBadge, friendlyType } from '../ui'
@@ -73,11 +71,11 @@ export function ResourceBlade() {
           <Link to="/groups">Resource groups</Link> › <Link to="/group/$rg" params={{ rg }}>{rg}</Link> › <b>{r.name}</b>
         </div>
         <div style={{ display: 'flex', gap: 8, padding: '8px 16px', background: tokens.colorNeutralBackground1, borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, flexWrap: 'wrap' }}>
-          <Button appearance="subtle" icon={<Play20Regular />} disabled={busy || act.isPending || r.properties.powerState === 'Running'} onClick={() => act.mutate('start')}>Start</Button>
-          <Button appearance="subtle" icon={<Stop20Regular />} disabled={busy || act.isPending || r.properties.powerState !== 'Running'} onClick={() => act.mutate('stop')}>Stop</Button>
-          <Button appearance="subtle" icon={<ArrowRepeatAll20Regular />} disabled={busy || act.isPending} onClick={() => act.mutate('restart')}>Restart</Button>
-          <Button appearance="subtle" icon={<ArrowClockwise20Regular />} onClick={() => q.refetch()}>Refresh</Button>
-          <Button appearance="subtle" icon={<Delete20Regular />} disabled={state === 'Deleting'} onClick={() => setConfirm(true)}>Delete</Button>
+          <Button appearance="subtle" icon={<Play />} disabled={busy || act.isPending || r.properties.powerState === 'Running'} onClick={() => act.mutate('start')}>Start</Button>
+          <Button appearance="subtle" icon={<Square />} disabled={busy || act.isPending || r.properties.powerState !== 'Running'} onClick={() => act.mutate('stop')}>Stop</Button>
+          <Button appearance="subtle" icon={<Repeat />} disabled={busy || act.isPending} onClick={() => act.mutate('restart')}>Restart</Button>
+          <Button appearance="subtle" icon={<RefreshCw />} onClick={() => q.refetch()}>Refresh</Button>
+          <Button appearance="subtle" icon={<Trash2 />} disabled={state === 'Deleting'} onClick={() => setConfirm(true)}>Delete</Button>
           {act.isPending && <Spinner size="tiny" />}
         </div>
         <div style={{ padding: 24, display: 'grid', gap: 16 }}>
@@ -138,8 +136,8 @@ function CopyRow({ label, value, secret }: { label: string; value: string; secre
     <Field label={label}>
       <div style={{ display: 'flex', gap: 4 }}>
         <Input readOnly value={value} type={show ? 'text' : 'password'} style={{ flex: 1, fontFamily: 'monospace' }} />
-        {secret && <Button aria-label={show ? 'Hide' : 'Show'} icon={show ? <EyeOff20Regular /> : <Eye20Regular />} onClick={() => setShow(s => !s)} />}
-        <Button aria-label={`Copy ${label}`} icon={<Copy20Regular />} onClick={() => { navigator.clipboard?.writeText(value); notify('info', 'Copied', label) }} />
+        {secret && <Button aria-label={show ? 'Hide' : 'Show'} icon={show ? <EyeOff /> : <Eye />} onClick={() => setShow(s => !s)} />}
+        <Button aria-label={`Copy ${label}`} icon={<Copy />} onClick={() => { navigator.clipboard?.writeText(value); notify('info', 'Copied', label) }} />
       </div>
     </Field>
   )
@@ -165,7 +163,7 @@ function LogsBlade({ r, disabled }: { r: Resource; disabled: boolean }) {
   const { data, error, refetch, isFetching } = useQuery({ queryKey: ['logs', r.id.toLowerCase()], queryFn: () => apis.logs(r.id), enabled: !disabled })
   return (
     <Card>
-      <Button size="small" icon={<ArrowClockwise20Regular />} onClick={() => refetch()} disabled={isFetching}>Refresh</Button>
+      <Button size="small" icon={<RefreshCw />} onClick={() => refetch()} disabled={isFetching}>Refresh</Button>
       {error && <MessageBar intent="error"><MessageBarBody>{(error as Error).message}</MessageBarBody></MessageBar>}
       <pre style={{ margin: '8px 0 0', maxHeight: '60vh', overflow: 'auto', fontSize: 12 }}>{data ?? ''}</pre>
     </Card>

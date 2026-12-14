@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Badge, Button, Checkbox, Field, Input, MessageBar, MessageBarBody, Text } from '@fluentui/react-components'
-import { ArrowDownload20Regular, ArrowUpload20Regular } from '@fluentui/react-icons'
+import { Download, Upload } from 'lucide-react'
 import { api, apis } from '../api'
 import { notify } from '../events'
 import { Card, PageHeader } from '../ui'
@@ -53,7 +53,7 @@ export function Environment() {
           <Checkbox checked={withSecrets} onChange={(_, d) => setWithSecrets(!!d.checked)} label="Include secrets (keys and passwords), encrypted with a passphrase" />
           {withSecrets && <Field label="Passphrase (min. 8 characters; share it separately from the file)">
             <Input type="password" value={passphrase} onChange={(_, d) => setPassphrase(d.value)} /></Field>}
-          <div><Button appearance="primary" icon={<ArrowDownload20Regular />} disabled={exp.isPending || (withSecrets && passphrase.length < 8)} onClick={() => exp.mutate()}>Export to file</Button></div>
+          <div><Button appearance="primary" icon={<Download />} disabled={exp.isPending || (withSecrets && passphrase.length < 8)} onClick={() => exp.mutate()}>Export to file</Button></div>
         </Card>
         <Card style={{ display: 'grid', gap: 10 }}>
           <Text weight="semibold" size={400}>Import</Text>
@@ -63,7 +63,7 @@ export function Environment() {
             e.target.value = ''
           }} />
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <Button icon={<ArrowUpload20Regular />} onClick={() => file.current?.click()}>Choose file…</Button>
+            <Button icon={<Upload />} onClick={() => file.current?.click()}>Choose file…</Button>
             <Text>{fileName || 'No file selected'}</Text>
           </div>
           {doc && <Text size={200}>{(doc.resourceGroups ?? []).length} resource groups, {(doc.resources ?? []).length} resources{encrypted ? ', encrypted secrets' : ''}.</Text>}

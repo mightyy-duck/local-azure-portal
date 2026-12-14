@@ -1,5 +1,5 @@
 import { Button, MessageBar, MessageBarBody, Text } from '@fluentui/react-components'
-import { Open20Regular } from '@fluentui/react-icons'
+import { ExternalLink } from 'lucide-react'
 import type { Resource } from '../api'
 
 /**
@@ -16,7 +16,7 @@ export default function CosmosEmulatorExplorer({ resource: r }: { resource: Reso
     <div style={{ display: 'grid', gap: 8 }}>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
         <Text weight="semibold" size={400}>Data Explorer</Text>
-        <Button size="small" icon={<Open20Regular />} as="a" href={src} target="_blank" rel="noreferrer">Open in new tab</Button>
+        <Button size="small" icon={<ExternalLink />} as="a" href={src} target="_blank" rel="noreferrer">Open in new tab</Button>
       </div>
       {!running && <MessageBar intent="warning"><MessageBarBody>The resource is not running. Start it to use the explorer.</MessageBarBody></MessageBar>}
       <iframe title="Cosmos DB Data Explorer" src={src}

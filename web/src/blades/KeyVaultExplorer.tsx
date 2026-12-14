@@ -4,7 +4,7 @@ import {
   Badge, Button, Field, Input, MessageBar, MessageBarBody, Select, Tab, TabList, Table, TableBody, TableCell,
   TableHeader, TableHeaderCell, TableRow, Text, Textarea,
 } from '@fluentui/react-components'
-import { Add20Regular, Delete20Regular, Eye20Regular, ArrowClockwise20Regular } from '@fluentui/react-icons'
+import { Eye, Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { dataCall, Resource } from '../api'
 import { notify } from '../events'
 import { Card } from '../ui'
@@ -79,7 +79,7 @@ function Pane({ r, kind }: { r: Resource; kind: Kind }) {
     <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
       <div style={{ flex: '1 1 420px', display: 'grid', gap: 8, minWidth: 0 }}>
         <Card style={{ padding: 0 }}>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', padding: 4 }}><Button size="small" appearance="subtle" icon={<ArrowClockwise20Regular />} onClick={refresh}>Refresh</Button></div>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', padding: 4 }}><Button size="small" appearance="subtle" icon={<RefreshCw />} onClick={refresh}>Refresh</Button></div>
           <Table size="small" aria-label={kind}>
             <TableHeader><TableRow><TableHeaderCell>Name</TableHeaderCell><TableHeaderCell>Status</TableHeaderCell><TableHeaderCell>Updated</TableHeaderCell><TableHeaderCell /></TableRow></TableHeader>
             <TableBody>
@@ -88,7 +88,7 @@ function Pane({ r, kind }: { r: Resource; kind: Kind }) {
                   <TableCell>{nameOf(i.id)}</TableCell>
                   <TableCell><Badge appearance="tint" color={i.attributes.enabled === false ? 'subtle' : 'success'}>{i.attributes.enabled === false ? 'Disabled' : 'Enabled'}</Badge></TableCell>
                   <TableCell>{when(i.attributes.updated)}</TableCell>
-                  <TableCell><Button size="small" appearance="subtle" icon={<Delete20Regular />} aria-label={`Delete ${nameOf(i.id)}`}
+                  <TableCell><Button size="small" appearance="subtle" icon={<Trash2 />} aria-label={`Delete ${nameOf(i.id)}`}
                     onClick={e => { e.stopPropagation(); if (confirm(`Delete ${nameOf(i.id)}?`)) del.mutate(nameOf(i.id)) }} /></TableCell>
                 </TableRow>
               ))}
@@ -115,7 +115,7 @@ function Pane({ r, kind }: { r: Resource; kind: Kind }) {
           <Field label="Subject"><Input value={form.subject} onChange={set('subject')} /></Field>
           <Field label="Validity (months)"><Input type="number" value={form.months} onChange={set('months')} /></Field>
         </>}
-        <Button appearance="primary" icon={<Add20Regular />} disabled={!valid || create.isPending} onClick={() => create.mutate()}>Create</Button>
+        <Button appearance="primary" icon={<Plus />} disabled={!valid || create.isPending} onClick={() => create.mutate()}>Create</Button>
       </Card>
     </div>
   )
@@ -138,7 +138,7 @@ function Detail({ r, kind, name }: { r: Resource; kind: Kind; name: string }) {
       {kind === 'secrets' && <>
         <div style={{ display: 'flex', gap: 8 }}>
           <Input readOnly type={reveal ? 'text' : 'password'} value={current.data?.value ?? ''} style={{ flex: 1, fontFamily: 'monospace' }} />
-          <Button icon={<Eye20Regular />} onClick={() => setReveal(v => !v)}>{reveal ? 'Hide' : 'Show'}</Button>
+          <Button icon={<Eye />} onClick={() => setReveal(v => !v)}>{reveal ? 'Hide' : 'Show'}</Button>
         </div>
         <div style={{ display: 'flex', gap: 8 }}>
           <Input placeholder="New version value" value={newValue} onChange={(_, d) => setNewValue(d.value)} style={{ flex: 1 }} />

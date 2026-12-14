@@ -6,7 +6,7 @@ import {
   DialogTitle, DialogTrigger, Dropdown, Input, MessageBar, MessageBarBody, Option, Table, TableBody, TableCell, TableHeader, TableHeaderCell,
   TableRow, Text, tokens,
 } from '@fluentui/react-components'
-import { Add20Regular, ArrowClockwise20Regular, Delete20Regular } from '@fluentui/react-icons'
+import { Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { apis, SUB } from '../api'
 import { ServiceIcon } from '../icons'
 import { Card, friendlyType, Loading, resourceLink, StatusBadge } from '../ui'
@@ -51,9 +51,9 @@ export function ResourceGroup() {
         <Text style={{ color: tokens.colorNeutralForeground3 }}>Resource group</Text>
       </div>
       <div style={{ display: 'flex', gap: 8, padding: '8px 24px' }}>
-        <Button appearance="primary" icon={<Add20Regular />} onClick={() => nav({ to: '/create', search: { rg } })}>Create</Button>
-        <Button icon={<ArrowClockwise20Regular />} onClick={() => all.refetch()}>Refresh</Button>
-        <Button icon={<Delete20Regular />} onClick={() => setConfirm(true)}>Delete resource group</Button>
+        <Button appearance="primary" icon={<Plus />} onClick={() => nav({ to: '/create', search: { rg } })}>Create</Button>
+        <Button icon={<RefreshCw />} onClick={() => all.refetch()}>Refresh</Button>
+        <Button icon={<Trash2 />} onClick={() => setConfirm(true)}>Delete resource group</Button>
       </div>
       <div style={{ padding: '0 24px 24px', display: 'grid', gap: 16 }}>
         <Card>

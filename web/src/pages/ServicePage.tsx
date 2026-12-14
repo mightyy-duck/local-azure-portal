@@ -4,7 +4,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button, Input, MessageBar, MessageBarBody, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Text, tokens,
 } from '@fluentui/react-components'
-import { Add20Regular, ArrowClockwise20Regular, Delete20Regular, Play20Regular, Stop20Regular } from '@fluentui/react-icons'
+import { Play, Plus, RefreshCw, Square, Trash2 } from 'lucide-react'
 import { apis } from '../api'
 import { ServiceIcon } from '../icons'
 import { notify } from '../events'
@@ -52,11 +52,11 @@ export function ServicePage() {
         </div>
       </div>
       <div style={{ display: 'flex', gap: 8, padding: '12px 24px', flexWrap: 'wrap' }}>
-        <Button appearance="primary" icon={<Add20Regular />} onClick={create}>Create</Button>
-        <Button icon={<ArrowClockwise20Regular />} onClick={() => all.refetch()}>Refresh</Button>
-        <Button icon={<Play20Regular />} disabled={!selected.length || bulk.isPending} onClick={() => bulk.mutate('start')}>Start</Button>
-        <Button icon={<Stop20Regular />} disabled={!selected.length || bulk.isPending} onClick={() => bulk.mutate('stop')}>Stop</Button>
-        <Button icon={<Delete20Regular />} disabled={!selected.length || bulk.isPending}
+        <Button appearance="primary" icon={<Plus />} onClick={create}>Create</Button>
+        <Button icon={<RefreshCw />} onClick={() => all.refetch()}>Refresh</Button>
+        <Button icon={<Play />} disabled={!selected.length || bulk.isPending} onClick={() => bulk.mutate('start')}>Start</Button>
+        <Button icon={<Square />} disabled={!selected.length || bulk.isPending} onClick={() => bulk.mutate('stop')}>Stop</Button>
+        <Button icon={<Trash2 />} disabled={!selected.length || bulk.isPending}
           onClick={() => confirm(`Delete ${selected.length} resource(s) and their data?`) && bulk.mutate('delete')}>Delete</Button>
       </div>
       <div style={{ padding: '0 24px 24px', display: 'grid', gap: 16 }}>
@@ -82,7 +82,7 @@ export function ServicePage() {
               <ServiceIcon type={item.resource_type} size={64} />
               <Text weight="semibold" size={400}>No {item.title} resources to display</Text>
               <Text size={200}>{item.description}</Text>
-              <Button appearance="primary" icon={<Add20Regular />} onClick={create}>Create {item.title}</Button>
+              <Button appearance="primary" icon={<Plus />} onClick={create}>Create {item.title}</Button>
             </div>
           ) : (
             <Table aria-label={item.title}>
