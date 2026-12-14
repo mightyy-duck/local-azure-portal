@@ -21,7 +21,7 @@ See the end of this file for the latest full-suite run.
 3. ~~Storage: key2/rotate, SAS generator, blob properties~~ DONE (e2e: SAS accepted by Azurite, tampered SAS rejected, data survives rotation).
 4. ~~SQL: ODBC connection string, backup/restore~~ DONE (e2e round trip: backup -> restore -> data present).
 5. ~~Resource tags editing and per-resource activity log~~ DONE (resource + group tags, Activity log tab). Also added: Home memory budget card + Create-wizard RAM warning.
-6. Verify the ARM surface against az CLI / SDK / Terraform (still only "ARM-lite").
+6. ~~Verify the ARM surface~~ DONE for the official JS SDK (`tools/sdk-compat/check.mjs`: RG create/get/list/exists/delete, Storage create/listKeys/regenerateKey/list/delete, Key Vault create/get/delete). Fixed on the way: HEAD existence 204, list-by-type routes, ARM-shaped storage keys + primaryEndpoints, Key Vault sku/vaultUri, empty-body POSTs. NOT verified: `az` CLI and Terraform (not installed here).
 7. SQL Query editor browser-tested (query, backup list). Still not browser-tested: Samples/Environment pages.
 
 ## Latest full test run (cargo test --workspace --no-fail-fast, 2026-12-14)
