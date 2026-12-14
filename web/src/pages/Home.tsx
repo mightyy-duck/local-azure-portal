@@ -1,0 +1,42 @@
+import { Link } from '@tanstack/react-router'
+import { useQuery } from '@tanstack/react-query'
+import { Text, tokens } from '@fluentui/react-components'
+import { apis } from '../api'
+import { Card, PageHeader, resourceLink, StatusBadge, friendlyType } from '../ui'
+
+export function Home() {
+  const catalog = useQuery({ queryKey: ['catalog'], queryFn: apis.catalog })
+  const res = useQuery({ queryKey: ['resources'], queryFn: apis.resources })
+  return (
+    <>
+      <PageHeader title="Welcome to Local Azure Portal" subtitle="Run Azure-style services on this machine. Not affiliated with Microsoft." />
+      <div style={{ padding: '8px 24px', display: 'grid', gap: 24 }}>
+        <section>
+          <Text as="h2" size={500} weight="semibold">Create a resource</Text>
+          <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 8 }}>
+            {catalog.data?.map(c => (
+              <Link key={c.resource_type} to="/create/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} style={{ textDecoration: 'none', color: 'inherit' }}>
+                <Card style={{ width: 150, textAlign: 'center' }}>
+                  <div style={{ fontSize: 28, fontWeight: 700, color: tokens.colorBrandForeground1 }}>{c.title[0]}</div>
+                  <Text>{c.title}</Text>
+                </Card>
+              </Link>
+            ))}
+          </div>
+        </section>
+        <section>
+          <Text as="h2" size={500} weight="semibold">Recent resources</Text>
+          <Card style={{ marginTop: 8, padding: 0 }}>
+            {(res.data ?? []).length === 0 && <div style={{ padding: 16 }}><Text>No resources yet. Create one above.</Text></div>}
+            {(res.data ?? []).slice(0, 8).map(r => (
+              <div key={r.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 16px', borderBottom: `1px solid ${tokens.colorNeutralStroke2}` }}>
+                <Link {...resourceLink(r.id)}>{r.name}</Link>
+                <span style={{ display: 'flex', gap: 12 }}><Text>{friendlyType(r.type)}</Text><StatusBadge r={r} /></span>
+              </div>
+            ))}
+          </Card>
+        </section>
+      </div>
+    </>
+  )
+}

@@ -1,0 +1,169 @@
+import { Suspense, useState } from 'react'
+import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, DialogTrigger, Field, Input,
+  MessageBar, MessageBarBody, Spinner, Text, tokens, Checkbox,
+} from '@fluentui/react-components'
+import {
+  ArrowClockwise20Regular, Delete20Regular, Play20Regular, Stop20Regular, ArrowRepeatAll20Regular, Copy20Regular, Eye20Regular, EyeOff20Regular,
+} from '@fluentui/react-icons'
+import { apis, parseId, Resource } from '../api'
+import { notify, useProgress } from '../events'
+import { Card, Loading, StatusBadge, friendlyType } from '../ui'
+import { providerBlades } from '../blades/registry'
+
+export function ResourceBlade() {
+  const { rg, ns, rtype, name } = useParams({ from: '/resource/$rg/$ns/$rtype/$name' })
+  const { blade } = useSearch({ from: '/resource/$rg/$ns/$rtype/$name' })
+  const id = `/subscriptions/${'00000000-0000-0000-0000-000000000001'}/resourceGroups/${rg}/providers/${ns}/${rtype}/${name}`
+  const nav = useNavigate()
+  const qc = useQueryClient()
+  const q = useQuery({
+    queryKey: ['resource', id.toLowerCase()], queryFn: () => apis.resource(id),
+    refetchInterval: d => (['Creating', 'Deleting'].includes(d.state.data?.properties.provisioningState ?? '') ? 2000 : false),
+    retry: false,
+  })
+  const [confirm, setConfirm] = useState(false)
+  const [deleteData, setDeleteData] = useState(true)
+  const act = useMutation({
+    mutationFn: (a: 'start' | 'stop' | 'restart') => apis.action(id, a),
+    onSuccess: (_, a) => { notify('success', `${a} succeeded: ${name}`); qc.invalidateQueries({ queryKey: ['resource', id.toLowerCase()] }); qc.invalidateQueries({ queryKey: ['resources'] }) },
+    onError: (e: Error, a) => notify('error', `${a} failed: ${name}`, e.message),
+  })
+  const del = useMutation({
+    mutationFn: () => apis.deleteResource(`${id}?deleteData=${deleteData}`),
+    onSuccess: () => { notify('success', `Deleted ${name}`); qc.invalidateQueries({ queryKey: ['resources'] }); nav({ to: '/resources', search: { q: '' } }) },
+    onError: (e: Error) => notify('error', `Delete failed: ${name}`, e.message),
+  })
+
+  if (q.isLoading) return <Loading />
+  if (q.error || !q.data) return <div style={{ padding: 24 }}><MessageBar intent="error"><MessageBarBody>{(q.error as Error)?.message ?? 'Not found'}</MessageBarBody></MessageBar></div>
+  const r = q.data
+  const state = r.properties.provisioningState
+  const busy = state === 'Creating' || state === 'Deleting'
+  const extra = providerBlades[r.type.toLowerCase()] ?? []
+  const tabs = [
+    { key: 'overview', title: 'Overview' },
+    { key: 'connection', title: 'Connection' },
+    ...extra.map(b => ({ key: b.key, title: b.title })),
+    { key: 'logs', title: 'Logs' },
+  ]
+  const active = tabs.find(t => t.key === blade) ?? tabs[0]
+  const ExtraBlade = extra.find(b => b.key === active.key)?.component
+
+  return (
+    <div style={{ display: 'flex', height: '100%' }}>
+      <aside style={{ width: 200, flexShrink: 0, borderRight: `1px solid ${tokens.colorNeutralStroke2}`, background: tokens.colorNeutralBackground1, padding: '12px 0' }}>
+        <div style={{ padding: '0 16px 12px' }}>
+          <Text weight="semibold" block>{r.name}</Text>
+          <Text size={200} style={{ color: tokens.colorNeutralForeground3 }}>{friendlyType(r.type)}</Text>
+        </div>
+        {tabs.map(t => (
+          <Link key={t.key} to="/resource/$rg/$ns/$rtype/$name" params={{ rg, ns, rtype, name }} search={{ blade: t.key }}
+            style={{ display: 'block', padding: '8px 16px', textDecoration: 'none', color: 'inherit', fontWeight: t.key === active.key ? 600 : 400,
+              background: t.key === active.key ? tokens.colorNeutralBackground1Selected : undefined }}>
+            {t.title}
+          </Link>
+        ))}
+      </aside>
+      <section style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>
+        <div style={{ display: 'flex', gap: 8, padding: '8px 16px', background: tokens.colorNeutralBackground1, borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, flexWrap: 'wrap' }}>
+          <Button appearance="subtle" icon={<Play20Regular />} disabled={busy || act.isPending || r.properties.powerState === 'Running'} onClick={() => act.mutate('start')}>Start</Button>
+          <Button appearance="subtle" icon={<Stop20Regular />} disabled={busy || act.isPending || r.properties.powerState !== 'Running'} onClick={() => act.mutate('stop')}>Stop</Button>
+          <Button appearance="subtle" icon={<ArrowRepeatAll20Regular />} disabled={busy || act.isPending} onClick={() => act.mutate('restart')}>Restart</Button>
+          <Button appearance="subtle" icon={<ArrowClockwise20Regular />} onClick={() => q.refetch()}>Refresh</Button>
+          <Button appearance="subtle" icon={<Delete20Regular />} disabled={state === 'Deleting'} onClick={() => setConfirm(true)}>Delete</Button>
+          {act.isPending && <Spinner size="tiny" />}
+        </div>
+        <div style={{ padding: 24, display: 'grid', gap: 16 }}>
+          {state === 'Failed' && <MessageBar intent="error"><MessageBarBody>Provisioning failed: {r.properties.error}</MessageBarBody></MessageBar>}
+          {active.key === 'overview' && <Overview r={r} />}
+          {active.key === 'connection' && <ConnectionBlade r={r} disabled={busy || state === 'Failed'} />}
+          {active.key === 'logs' && <LogsBlade r={r} disabled={busy} />}
+          {ExtraBlade && <Suspense fallback={<Loading />}><ExtraBlade resource={r} /></Suspense>}
+        </div>
+      </section>
+      <Dialog open={confirm} onOpenChange={(_, d) => setConfirm(d.open)}>
+        <DialogSurface><DialogBody>
+          <DialogTitle>Delete {r.name}?</DialogTitle>
+          <DialogContent>
+            <Text block>The container(s) for this resource will be removed.</Text>
+            <Checkbox checked={deleteData} onChange={(_, d) => setDeleteData(!!d.checked)} label="Also delete stored data (volumes)" />
+          </DialogContent>
+          <DialogActions>
+            <DialogTrigger disableButtonEnhancement><Button>Cancel</Button></DialogTrigger>
+            <Button appearance="primary" disabled={del.isPending} onClick={() => del.mutate()}>{del.isPending ? 'Deleting…' : 'Delete'}</Button>
+          </DialogActions>
+        </DialogBody></DialogSurface>
+      </Dialog>
+    </div>
+  )
+}
+
+function Overview({ r }: { r: Resource }) {
+  const p = parseId(r.id)
+  const progress = useProgress(r.id)
+  const rows: [string, React.ReactNode][] = [
+    ['Resource group', p.rg], ['Status', <StatusBadge key="s" r={r} />], ['Location', r.location], ['Type', r.type],
+    ['Subscription ID', r.id.split('/')[2]],
+    ...Object.entries(r.tags).map(([k, v]) => [`Tag: ${k}`, v] as [string, string]),
+  ]
+  return (
+    <>
+      {r.properties.provisioningState === 'Creating' && (
+        <MessageBar intent="info"><MessageBarBody><Spinner size="tiny" style={{ display: 'inline-flex', marginRight: 8 }} />Deployment in progress… {progress}</MessageBarBody></MessageBar>
+      )}
+      <Card>
+        <Text weight="semibold" size={400} block style={{ marginBottom: 8 }}>Essentials</Text>
+        <div style={{ display: 'grid', gridTemplateColumns: '180px 1fr', rowGap: 6 }}>
+          {rows.map(([k, v]) => <><Text key={k} style={{ color: tokens.colorNeutralForeground3 }}>{k}</Text><div>{v}</div></>)}
+        </div>
+      </Card>
+      <Card>
+        <Text weight="semibold" size={400} block style={{ marginBottom: 8 }}>Properties</Text>
+        <pre style={{ margin: 0, fontSize: 12, overflow: 'auto' }}>{JSON.stringify(r.properties, null, 2)}</pre>
+      </Card>
+    </>
+  )
+}
+
+function CopyRow({ label, value, secret }: { label: string; value: string; secret?: boolean }) {
+  const [show, setShow] = useState(!secret)
+  return (
+    <Field label={label}>
+      <div style={{ display: 'flex', gap: 4 }}>
+        <Input readOnly value={value} type={show ? 'text' : 'password'} style={{ flex: 1, fontFamily: 'monospace' }} />
+        {secret && <Button aria-label={show ? 'Hide' : 'Show'} icon={show ? <EyeOff20Regular /> : <Eye20Regular />} onClick={() => setShow(s => !s)} />}
+        <Button aria-label={`Copy ${label}`} icon={<Copy20Regular />} onClick={() => { navigator.clipboard?.writeText(value); notify('info', 'Copied', label) }} />
+      </div>
+    </Field>
+  )
+}
+
+export function ConnectionBlade({ r, disabled }: { r: Resource; disabled: boolean }) {
+  const { data, error, isLoading } = useQuery({ queryKey: ['connection', r.id.toLowerCase()], queryFn: () => apis.connection(r.id), enabled: !disabled })
+  if (disabled) return <Text>Connection details are available once the resource is provisioned.</Text>
+  if (isLoading) return <Loading />
+  if (error || !data) return <MessageBar intent="error"><MessageBarBody>{(error as Error)?.message}</MessageBarBody></MessageBar>
+  return (
+    <Card>
+      <div style={{ display: 'grid', gap: 8 }}>
+        {Object.entries(data.endpoints).map(([k, v]) => <CopyRow key={k} label={`Endpoint: ${k}`} value={v} />)}
+        {Object.entries(data.keys).map(([k, v]) => <CopyRow key={k} label={`Key: ${k}`} value={v} secret />)}
+        {Object.entries(data.connection_strings).map(([k, v]) => <CopyRow key={k} label={`Connection string: ${k}`} value={v} secret />)}
+      </div>
+    </Card>
+  )
+}
+
+function LogsBlade({ r, disabled }: { r: Resource; disabled: boolean }) {
+  const { data, error, refetch, isFetching } = useQuery({ queryKey: ['logs', r.id.toLowerCase()], queryFn: () => apis.logs(r.id), enabled: !disabled })
+  return (
+    <Card>
+      <Button size="small" icon={<ArrowClockwise20Regular />} onClick={() => refetch()} disabled={isFetching}>Refresh</Button>
+      {error && <MessageBar intent="error"><MessageBarBody>{(error as Error).message}</MessageBarBody></MessageBar>}
+      <pre style={{ margin: '8px 0 0', maxHeight: '60vh', overflow: 'auto', fontSize: 12 }}>{data ?? ''}</pre>
+    </Card>
+  )
+}

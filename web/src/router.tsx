@@ -1,0 +1,24 @@
+import { createRootRoute, createRoute, createRouter, lazyRouteComponent } from '@tanstack/react-router'
+import { Shell } from './Shell'
+
+const root = createRootRoute({ component: Shell })
+
+const home = createRoute({ getParentRoute: () => root, path: '/', component: lazyRouteComponent(() => import('./pages/Home'), 'Home') })
+const create = createRoute({ getParentRoute: () => root, path: '/create', component: lazyRouteComponent(() => import('./pages/Marketplace'), 'Marketplace') })
+const wizard = createRoute({ getParentRoute: () => root, path: '/create/$ns/$rtype', component: lazyRouteComponent(() => import('./pages/CreateWizard'), 'CreateWizard') })
+const resources = createRoute({
+  getParentRoute: () => root, path: '/resources',
+  validateSearch: (s: Record<string, unknown>) => ({ q: typeof s.q === 'string' ? s.q : '' }),
+  component: lazyRouteComponent(() => import('./pages/AllResources'), 'AllResources'),
+})
+const groups = createRoute({ getParentRoute: () => root, path: '/groups', component: lazyRouteComponent(() => import('./pages/Groups'), 'Groups') })
+const activity = createRoute({ getParentRoute: () => root, path: '/activity', component: lazyRouteComponent(() => import('./pages/Activity'), 'Activity') })
+const resource = createRoute({
+  getParentRoute: () => root, path: '/resource/$rg/$ns/$rtype/$name',
+  validateSearch: (s: Record<string, unknown>) => ({ blade: typeof s.blade === 'string' ? s.blade : 'overview' }),
+  component: lazyRouteComponent(() => import('./pages/ResourceBlade'), 'ResourceBlade'),
+})
+
+const tree = root.addChildren([home, create, wizard, resources, groups, activity, resource])
+export const router = createRouter({ routeTree: tree, defaultPreload: 'intent' })
+declare module '@tanstack/react-router' { interface Register { router: typeof router } }
