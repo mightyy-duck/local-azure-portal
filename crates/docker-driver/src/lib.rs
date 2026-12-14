@@ -155,6 +155,12 @@ impl DockerHost {
         };
         let mut labels: HashMap<String, String> = spec.labels.clone().into_iter().collect();
         labels.insert(LABEL_MANAGED.into(), "true".into());
+        // Group under the portal's own stack in Docker Desktop (it groups by the compose project label).
+        let project = std::env::var("PORTAL_COMPOSE_PROJECT").unwrap_or_else(|_| "local-azure-portal".into());
+        labels.entry("com.docker.compose.project".into()).or_insert(project);
+        labels.entry("com.docker.compose.service".into()).or_insert_with(|| spec.name.clone());
+        labels.entry("com.docker.compose.container-number".into()).or_insert("1".into());
+        labels.entry("com.docker.compose.oneoff".into()).or_insert("False".into());
         let body = ContainerCreateBody {
             image: Some(with_tag(&spec.image)),
             env: Some(spec.env.iter().map(|(k, v)| format!("{k}={v}")).collect()),
