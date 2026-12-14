@@ -15,10 +15,10 @@ export function Home() {
       <div style={{ padding: '8px 24px', display: 'grid', gap: 24 }}>
         <SamplesCard />
         <section>
-          <Text as="h2" size={500} weight="semibold">Create a resource</Text>
+          <Text as="h2" size={500} weight="semibold">Services</Text>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 8 }}>
             {catalog.data?.map(c => (
-              <Link key={c.resource_type} to="/create/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} search={{ rg: '' }} style={{ textDecoration: 'none', color: 'inherit' }}>
+              <Link key={c.resource_type} to="/service/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} style={{ textDecoration: 'none', color: 'inherit' }}>
                 <Card style={{ width: 150, textAlign: 'center' }}>
                   <div><ServiceIcon type={c.resource_type} size={40} /></div>
                   <Text>{c.title}</Text>

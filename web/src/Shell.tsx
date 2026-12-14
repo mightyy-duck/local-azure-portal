@@ -113,7 +113,7 @@ export function Shell() {
           ))}
           <Text size={200} style={{ padding: '16px 16px 4px', display: 'block', color: tokens.colorNeutralForeground3 }}>Services</Text>
           {catalog.data?.map(c => (
-            <Link key={c.resource_type} to="/create/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} search={{ rg: '' }} className={s.navItem}>
+            <Link key={c.resource_type} to="/service/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} className={mergeClasses(s.navItem, path.toLowerCase().startsWith(`/service/${c.resource_type.toLowerCase()}`) && s.navActive)}>
               <ServiceIcon type={c.resource_type} size={24} /><span>{c.title}</span>
             </Link>
           ))}
