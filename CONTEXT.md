@@ -1,7 +1,7 @@
 # CONTEXT — Session handoff (read this first in a new session)
 
 Created: 2026-12-14. Written at the end of the planning session so nothing is lost.
-Status: **planning only. No code exists yet.** Next step is Phase 0 / the spikes in `PLAN.md` §11.
+Status (updated 2026-12-14, session 2): **Phase 0 + Phase 1 implemented and tested** (see §8). Phase 2 (Functions, Service Bus, Event Hubs, Postgres/MySQL, App Configuration) and Phase 3 (Data Factory runner) are NOT started.
 
 ## 1. The owner's original request (paraphrased, nothing dropped)
 - Wants a web app that is **like the real Azure Portal**.
@@ -66,3 +66,31 @@ Status: **planning only. No code exists yet.** Next step is Phase 0 / the spikes
 2. Run the spikes in `PLAN.md` §11 (A: Functions host, B: Cosmos via bollard, C: Lowkey Vault via bollard, D: Fluent shell + bundle size).
 3. Implement the provider trait + Redis provider end to end (create → container → health → Overview blade).
 4. Then Storage → Key Vault → Cosmos → SQL, then environment export/import.
+
+## 8. Session 2 build log (Phase 0 + Phase 1) — read this before continuing
+
+Owner authorised autonomous work through Phase 1: decide, test after each feature, commit locally. Critical issues -> wait for owner.
+
+**Built (all committed locally in git; each has tests):**
+- `crates/portal-core`: ARM ids, models, SQLite store (resource groups, resources, operations, settings). Unit tests.
+- `crates/docker-driver`: bollard wrapper (network, pull, run, start/stop/remove, volumes, logs, readiness probe). Images with no tag default to `:latest` (Docker otherwise pulls EVERY tag).
+- `crates/providers`: `ServiceProvider` trait (`prepare`, `containers`, `ready_port`, `post_start`, `connection`, `data`), `Manager` (lifecycle, SSE events, reconcile on startup), providers: Redis, Storage (Azurite), Key Vault (Lowkey Vault), SQL Server, Cosmos DB (vNext emulator), environment export/import.
+- `crates/portal-server`: axum. ARM-style API (`/subscriptions/{id}/resourcegroups/...`, case-insensitive fixed segments, `Azure-AsyncOperation` header, `x-ms-request-id`), data-plane route `.../{name}/data/{*rest}` -> `provider.data()`, `/api/*` helpers, SSE `/api/events`, embedded SPA (rust-embed).
+- `web/`: Vite + React + TS + Fluent v9 + TanStack Router/Query. Shell, Home, Marketplace, schema-driven Create wizard, Resource blade (Overview/Connection/Logs + per-service blades), Resource groups, Activity log, Environment page. Blades: Storage browser, Key Vault explorer, SQL query editor, Cosmos Data Explorer. Initial JS ~225 KB gzip; blades lazy-loaded.
+- `Dockerfile` + `docker-compose.yml` (orchestrator image, distroless runtime).
+- Tests: `cargo test --workspace` runs unit + API tests; e2e tests (`tests/*_e2e.rs`) need Docker and pull images (redis, azurite, lowkey-vault, mssql ~1.5 GB, cosmos ~1.6 GB). They skip if Docker is down.
+
+**Decisions made autonomously (revisit if you disagree):**
+1. Real secrets (answer 6 = "sometimes"): environment export EXCLUDES secrets by default; `includeSecrets` needs a passphrase (>= 8 chars) and encrypts them with AES-256-GCM (PBKDF2-SHA256, 200k rounds). Key Vault *contents* are NOT exported. Key Vault blade shows a "dev only, unencrypted volume" warning. Lowkey Vault persists via its JSON export file in the volume (plaintext).
+2. ARM as v1 goal (answer 3): implemented an ARM-style REST surface + discovery (`/providers`, `/tenants`, `/metadata/endpoints`, fake OAuth token endpoint). This is "ARM-lite": enough for REST clients/curl. NOT verified against `az` CLI, Azure SDK management clients, or Terraform; resource property schemas are our own, not the real ARM schemas. Treat full `az`/Terraform compatibility as an open work item (needs cloud registration via `az cloud register`, per-type api-versions and property shapes).
+3. Cosmos: vNext emulator (HTTP default, no auth enforced; HTTPS selectable for .NET/Java SDKs). Gateway/explorer ports are published host==container because the gateway advertises its own URL. Same for Lowkey Vault (vault URI is `https://localhost:<port>`).
+4. SQL Server is amd64-only (`platform: linux/amd64`); on Apple Silicon it needs Rosetta/QEMU. Other emulators publish arm64 tags (Lowkey Vault, Cosmos vNext, Azurite, Redis).
+5. When the portal itself runs in Docker (`PORTAL_IN_DOCKER=1`) it joins the `localazure` network and reaches resources by container name (`providers::net`), otherwise via 127.0.0.1 published ports.
+6. Query editors are plain textareas for now (Monaco still planned, lazy-loaded) and result grids are not virtualized yet.
+
+**Known gaps / next steps**
+- Monaco + virtualized tables; blob listing pagination; Key Vault/Cosmos seed data in environment export.
+- Verify `az`/SDK/Terraform against the ARM surface (see decision 2).
+- Windows/macOS/Linux test matrix (only Windows 11 + Docker Desktop was tested).
+- Phase 2: Functions (spike A still open: does the base image contain the `func` host?), Service Bus, Event Hubs, Postgres/MySQL, App Configuration. Phase 3: Data Factory runner (scope in 5a).
+- SQL password is generated per machine; SA connection strings differ between teammates unless secrets are included in the export.
