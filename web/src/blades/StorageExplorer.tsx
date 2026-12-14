@@ -205,7 +205,7 @@ function Tables({ r }: { r: Resource }) {
             <Text weight="semibold" block>Insert entity (JSON)</Text>
             <Textarea value={json} onChange={(_, d) => setJson(d.value)} rows={5} style={{ width: '100%', fontFamily: 'monospace' }} />
             <Button appearance="primary" onClick={() => add.mutate()} disabled={add.isPending}>Insert</Button>
-            {add.error && <MessageBar intent="error"><MessageBarBody>{(add.error as Error).message}</MessageBarBody></MessageBar>}
+            {add.error ? <MessageBar intent="error"><MessageBarBody>{(add.error as Error).message}</MessageBarBody></MessageBar> : null}
           </Card>
         </>}
       </div>
