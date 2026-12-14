@@ -97,7 +97,11 @@ impl Manager {
             secrets: json!({}),
             created: now(),
         };
-        provider.prepare(&mut res, body.get("properties").unwrap_or(&json!({})))?;
+        let props = body.get("properties").cloned().unwrap_or(json!({}));
+        if provider.info().eula.is_some() && props.get("acceptEula") != Some(&json!(true)) {
+            return Err(Error::Invalid("this service requires accepting its license terms (properties.acceptEula=true)".into()));
+        }
+        provider.prepare(&mut res, &props)?;
         self.require_docker().await?; // fail fast if Docker is down
         self.store.insert_resource(&res)?;
         let op = self.store.start_operation(&id, "create")?;

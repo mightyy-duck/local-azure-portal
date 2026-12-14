@@ -2,6 +2,7 @@
 pub mod manager;
 pub mod keyvault;
 pub mod redis;
+pub mod sql;
 pub mod storage;
 
 use async_trait::async_trait;
@@ -63,7 +64,7 @@ impl DataResponse {
 }
 
 pub fn registry() -> Vec<Arc<dyn ServiceProvider>> {
-    vec![Arc::new(redis::Redis), Arc::new(storage::Storage), Arc::new(keyvault::KeyVault)]
+    vec![Arc::new(redis::Redis), Arc::new(storage::Storage), Arc::new(keyvault::KeyVault), Arc::new(sql::SqlServer)]
 }
 
 /// Deterministic container name for a resource role, e.g. `lap-rg1-cache1-main`.

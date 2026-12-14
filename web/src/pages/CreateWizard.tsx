@@ -35,7 +35,7 @@ export function CreateWizard() {
     mutationFn: async () => {
       if (rg === '__new') await apis.putGroup(newRg)
       const tagMap = Object.fromEntries(tags.split(',').map(t => t.trim()).filter(Boolean).map(t => t.split('=').map(s => s.trim())).map(([k, v]) => [k, v ?? '']))
-      return apis.putResource(group, item!.resource_type, name, { location: 'local', tags: tagMap, properties: props })
+      return apis.putResource(group, item!.resource_type, name, { location: 'local', tags: tagMap, properties: { ...props, ...(item!.eula ? { acceptEula: true } : {}) } })
     },
     onSuccess: r => {
       qc.invalidateQueries({ queryKey: ['resources'] }); qc.invalidateQueries({ queryKey: ['groups'] })
