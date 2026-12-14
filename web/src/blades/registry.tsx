@@ -11,7 +11,6 @@ export interface BladeDef {
 export const providerBlades: Record<string, BladeDef[]> = {
   'microsoft.documentdb/databaseaccounts': [
     { key: 'msexplorer', title: 'Data Explorer', component: lazy(() => import('./CosmosEmulatorExplorer')) },
-    { key: 'explorer', title: 'Data Explorer (portal)', component: lazy(() => import('./CosmosExplorer')) },
   ],
   'microsoft.sql/servers': [
     { key: 'query', title: 'Query editor', component: lazy(() => import('./SqlEditor')) },

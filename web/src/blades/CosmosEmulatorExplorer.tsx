@@ -1,24 +1,30 @@
-import { Button, MessageBar, MessageBarBody, Text } from '@fluentui/react-components'
+import { Button, MessageBar, MessageBarBody, Text, tokens } from '@fluentui/react-components'
 import { Open20Regular } from '@fluentui/react-icons'
 import type { Resource } from '../api'
+import { Card } from '../ui'
+import { ServiceIcon } from '../icons'
 
-/** Microsoft's own Data Explorer, shipped inside the emulator container and published on its explorer port. */
+/**
+ * Microsoft's own Data Explorer ships inside the emulator container (explorer.html on its explorer port).
+ * It cannot be embedded: inside an iframe it switches to "hosted by the portal" mode and shows an empty tree,
+ * so we open it as its own page.
+ */
 export default function CosmosEmulatorExplorer({ resource: r }: { resource: Resource }) {
   const port = r.properties.ports?.explorer
-  const url = `${r.properties.protocol === 'https' ? 'https' : 'http'}://${window.location.hostname}:${port}/`
   const running = r.properties.powerState === 'Running'
   if (!port) return <MessageBar intent="warning"><MessageBarBody>The emulator explorer port is not available.</MessageBarBody></MessageBar>
+  const url = `${r.properties.protocol === 'https' ? 'https' : 'http'}://${window.location.hostname}:${port}/explorer.html`
   return (
-    <div style={{ display: 'grid', gap: 8 }}>
-      <div style={{ display: 'flex', gap: 12, alignItems: 'center' }}>
-        <Text weight="semibold" size={400}>Data Explorer (Microsoft emulator)</Text>
-        <Button size="small" icon={<Open20Regular />} as="a" href={url} target="_blank" rel="noreferrer">Open in new tab</Button>
-        <Text size={200}>{url}</Text>
-      </div>
-      {!running && <MessageBar intent="warning"><MessageBarBody>The resource is not running. Start it to use the explorer.</MessageBarBody></MessageBar>}
-      {r.properties.protocol === 'https' && <MessageBar intent="info"><MessageBarBody>HTTPS mode uses a self-signed certificate. If the frame stays blank, open the link in a new tab and accept the certificate once.</MessageBarBody></MessageBar>}
-      <iframe title="Cosmos DB emulator Data Explorer" src={url}
-        style={{ width: '100%', height: 'calc(100vh - 260px)', minHeight: 480, border: '1px solid #8883', borderRadius: 4, background: '#fff' }} />
-    </div>
+    <Card style={{ maxWidth: 560, display: 'grid', gap: 12, justifyItems: 'start' }}>
+      <ServiceIcon type={r.type} size={48} />
+      <Text weight="semibold" size={500}>Azure Cosmos DB Data Explorer</Text>
+      <Text style={{ color: tokens.colorNeutralForeground3 }}>
+        The emulator's own Data Explorer: browse databases and containers, run queries, and edit items.
+      </Text>
+      {!running && <MessageBar intent="warning"><MessageBarBody>The resource is not running. Start it first.</MessageBarBody></MessageBar>}
+      {r.properties.protocol === 'https' && <MessageBar intent="info"><MessageBarBody>HTTPS mode uses a self-signed certificate; accept it once in the new tab.</MessageBarBody></MessageBar>}
+      <Button appearance="primary" size="large" icon={<Open20Regular />} as="a" href={url} target="_blank" rel="noreferrer" disabled={!running}>Open Data Explorer</Button>
+      <Text size={200}>{url}</Text>
+    </Card>
   )
 }
