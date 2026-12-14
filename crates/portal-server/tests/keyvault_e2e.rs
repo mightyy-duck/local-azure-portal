@@ -55,8 +55,30 @@ async fn keyvault_secrets_keys_certs_and_persistence() {
     let (_, _, v) = a.call("GET", &format!("{d}/secrets/db-password"), None).await;
     assert_eq!(v["value"], "s3cr3t-v2", "secret must survive restart: {v}");
 
-    // delete secret
+    // enable/disable + expiry via PATCH on the latest version
+    let (_, _, cur) = a.call("GET", &format!("{d}/secrets/db-password"), None).await;
+    let version = cur["id"].as_str().unwrap().rsplit('/').next().unwrap().to_string();
+    let (c, _, v) = a.call("PATCH", &format!("{d}/secrets/db-password/{version}"), Some(json!({"attributes": {"enabled": false, "exp": 1893456000}}))).await;
+    assert_eq!(c, 200, "{v}");
+    assert_eq!(v["attributes"]["enabled"], false, "{v}");
+    assert_eq!(v["attributes"]["exp"], 1893456000, "{v}");
+    let (_, _, v) = a.call("GET", &format!("{d}/secrets/db-password/versions"), None).await;
+    assert!(v["value"].as_array().unwrap().iter().any(|x| x["attributes"]["enabled"] == false), "{v}");
+    a.call("PATCH", &format!("{d}/secrets/db-password/{version}"), Some(json!({"attributes": {"enabled": true}}))).await;
+
+    // soft delete -> deleted list -> recover -> delete -> purge
     let (c, _, _) = a.call("DELETE", &format!("{d}/secrets/db-password"), None).await;
     assert_eq!(c, 200);
+    let (_, _, v) = a.call("GET", &format!("{d}/deletedsecrets"), None).await;
+    assert_eq!(v["value"].as_array().unwrap().len(), 1, "{v}");
+    let (c, _, v) = a.call("POST", &format!("{d}/deletedsecrets/db-password/recover"), None).await;
+    assert_eq!(c, 200, "{v}");
+    let (_, _, v) = a.call("GET", &format!("{d}/secrets"), None).await;
+    assert!(v["value"].as_array().unwrap().iter().any(|x| x["id"].as_str().unwrap().contains("/db-password")), "{v}");
+    a.call("DELETE", &format!("{d}/secrets/db-password"), None).await;
+    let (c, _, v) = a.call("DELETE", &format!("{d}/deletedsecrets/db-password"), None).await;
+    assert_eq!(c, 204, "{v}");
+    let (_, _, v) = a.call("GET", &format!("{d}/deletedsecrets"), None).await;
+    assert_eq!(v["value"].as_array().unwrap().len(), 0, "{v}");
     assert_eq!(a.call("DELETE", &base, None).await.0, 200);
 }

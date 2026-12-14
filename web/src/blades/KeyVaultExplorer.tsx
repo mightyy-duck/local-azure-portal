@@ -1,18 +1,27 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Badge, Button, Field, Input, MessageBar, MessageBarBody, Select, Tab, TabList, Table, TableBody, TableCell,
+  Badge, Button, Field, Input, MessageBar, MessageBarBody, Select, Switch, Tab, TabList, Table, TableBody, TableCell,
   TableHeader, TableHeaderCell, TableRow, Text, Textarea,
 } from '@fluentui/react-components'
-import { Eye, Plus, RefreshCw, Trash2 } from 'lucide-react'
+import { Eye, Plus, RefreshCw, Trash2, Undo2 } from 'lucide-react'
 import { dataCall, Resource } from '../api'
 import { notify } from '../events'
 import { Card } from '../ui'
 
 type Kind = 'secrets' | 'keys' | 'certificates'
-interface Item { id: string; attributes: { enabled?: boolean; created?: number; updated?: number; exp?: number }; tags?: Record<string, string>; contentType?: string }
+interface Item { id: string; attributes: { enabled?: boolean; created?: number; updated?: number; exp?: number; nbf?: number }; tags?: Record<string, string>; contentType?: string }
 const nameOf = (id: string) => id.split('/')[4]
 const versionOf = (id: string) => id.split('/')[5]
+const statusOf = (a: Item['attributes']) => {
+  const now = Date.now() / 1000
+  if (a.enabled === false) return { label: 'Disabled', color: 'subtle' as const }
+  if (a.exp && a.exp < now) return { label: 'Expired', color: 'danger' as const }
+  if (a.nbf && a.nbf > now) return { label: 'Not yet active', color: 'warning' as const }
+  return { label: 'Enabled', color: 'success' as const }
+}
+const toLocalInput = (s?: number) => (s ? new Date(s * 1000 - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16) : '')
+const fromLocalInput = (v: string) => (v ? Math.floor(new Date(v).getTime() / 1000) : null)
 const when = (s?: number) => (s ? new Date(s * 1000).toLocaleString() : '')
 
 async function listAll(r: Resource, path: string): Promise<Item[]> {
@@ -44,9 +53,10 @@ function Pane({ r, kind }: { r: Resource; kind: Kind }) {
   const qc = useQueryClient()
   const onError = (e: unknown) => notify('error', 'Key Vault request failed', (e as Error).message)
   const [sel, setSel] = useState<string>()
+  const [deleted, setDeleted] = useState(false)
   const [form, setForm] = useState({ name: '', value: '', contentType: '', kty: 'RSA', size: '2048', crv: 'P-256', subject: 'CN=local', months: '12' })
   const set = (k: keyof typeof form) => (_: unknown, d: { value: string }) => setForm(f => ({ ...f, [k]: d.value }))
-  const list = useQuery({ queryKey: ['kv', r.id, kind], queryFn: () => listAll(r, kind) })
+  const list = useQuery({ queryKey: ['kv', r.id, kind, deleted ? 'deleted' : 'live'], queryFn: () => listAll(r, deleted ? `deleted${kind}` : kind) })
   const refresh = () => qc.invalidateQueries({ queryKey: ['kv', r.id] })
 
   const create = useMutation({
@@ -75,29 +85,47 @@ function Pane({ r, kind }: { r: Resource; kind: Kind }) {
     onSuccess: () => { setSel(undefined); refresh() }, onError,
   })
 
+  const recover = useMutation({
+    mutationFn: (n: string) => dataCall(r, `deleted${kind}/${n}/recover`, { method: 'POST' }),
+    onSuccess: (_, n) => { notify('success', `Recovered ${n}`); refresh() }, onError,
+  })
+  const purge = useMutation({
+    mutationFn: (n: string) => dataCall(r, `deleted${kind}/${n}`, { method: 'DELETE' }),
+    onSuccess: (_, n) => { notify('success', `Permanently deleted ${n}`); refresh() }, onError,
+  })
+
   const valid = /^[A-Za-z0-9-]{1,127}$/.test(form.name) && (kind !== 'secrets' || form.value !== '')
   return (
     <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start', flexWrap: 'wrap' }}>
       <div style={{ flex: '1 1 420px', display: 'grid', gap: 8, minWidth: 0 }}>
         <Card style={{ padding: 0 }}>
-          <div style={{ display: 'flex', justifyContent: 'flex-end', padding: 4 }}><Button size="small" appearance="subtle" icon={<RefreshCw />} onClick={refresh}>Refresh</Button></div>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: 4 }}>
+            <Switch checked={deleted} onChange={(_, d) => { setDeleted(d.checked); setSel(undefined) }} label="Show deleted (recoverable)" />
+            <Button size="small" appearance="subtle" icon={<RefreshCw />} onClick={refresh}>Refresh</Button>
+          </div>
           <Table size="small" aria-label={kind}>
             <TableHeader><TableRow><TableHeaderCell>Name</TableHeaderCell><TableHeaderCell>Status</TableHeaderCell><TableHeaderCell>Updated</TableHeaderCell><TableHeaderCell /></TableRow></TableHeader>
             <TableBody>
               {(list.data ?? []).map(i => (
-                <TableRow key={i.id} onClick={() => setSel(nameOf(i.id))} style={{ cursor: 'pointer', fontWeight: sel === nameOf(i.id) ? 600 : 400 }}>
+                <TableRow key={i.id} onClick={() => !deleted && setSel(nameOf(i.id))} style={{ cursor: deleted ? 'default' : 'pointer', fontWeight: sel === nameOf(i.id) ? 600 : 400 }}>
                   <TableCell>{nameOf(i.id)}</TableCell>
-                  <TableCell><Badge appearance="tint" color={i.attributes.enabled === false ? 'subtle' : 'success'}>{i.attributes.enabled === false ? 'Disabled' : 'Enabled'}</Badge></TableCell>
+                  <TableCell><Badge appearance="tint" color={deleted ? 'danger' : statusOf(i.attributes).color}>{deleted ? 'Deleted' : statusOf(i.attributes).label}</Badge></TableCell>
                   <TableCell>{when(i.attributes.updated)}</TableCell>
-                  <TableCell><Button size="small" appearance="subtle" icon={<Trash2 />} aria-label={`Delete ${nameOf(i.id)}`}
-                    onClick={e => { e.stopPropagation(); if (confirm(`Delete ${nameOf(i.id)}?`)) del.mutate(nameOf(i.id)) }} /></TableCell>
+                  <TableCell style={{ whiteSpace: 'nowrap' }}>
+                    {deleted ? <>
+                      <Button size="small" appearance="subtle" icon={<Undo2 />} onClick={() => recover.mutate(nameOf(i.id))}>Recover</Button>
+                      <Button size="small" appearance="subtle" icon={<Trash2 />} aria-label={`Purge ${nameOf(i.id)}`}
+                        onClick={() => confirm(`Permanently delete ${nameOf(i.id)}? This cannot be undone.`) && purge.mutate(nameOf(i.id))}>Purge</Button>
+                    </> : <Button size="small" appearance="subtle" icon={<Trash2 />} aria-label={`Delete ${nameOf(i.id)}`}
+                      onClick={e => { e.stopPropagation(); if (confirm(`Delete ${nameOf(i.id)}? It can be recovered from the deleted list.`)) del.mutate(nameOf(i.id)) }} />}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>
           </Table>
-          {list.data?.length === 0 && <div style={{ padding: 12 }}><Text>No {kind} yet.</Text></div>}
+          {list.data?.length === 0 && <div style={{ padding: 12 }}><Text>{deleted ? `No deleted ${kind}.` : `No ${kind} yet.`}</Text></div>}
         </Card>
-        {sel && <Detail r={r} kind={kind} name={sel} />}
+        {sel && !deleted && <Detail r={r} kind={kind} name={sel} />}
       </div>
       <Card style={{ flex: '0 0 320px', display: 'grid', gap: 8 }}>
         <Text weight="semibold">Generate / import {kind.slice(0, -1)}</Text>
@@ -128,6 +156,18 @@ function Detail({ r, kind, name }: { r: Resource; kind: Kind; name: string }) {
   const [newValue, setNewValue] = useState('')
   const versions = useQuery({ queryKey: ['kv', r.id, kind, name, 'versions'], queryFn: () => listAll(r, `${kind}/${name}/versions`) })
   const current = useQuery({ queryKey: ['kv', r.id, kind, name, 'current'], queryFn: () => dataCall<any>(r, `${kind}/${name}`) })
+  const curId: string | undefined = current.data?.id ?? current.data?.key?.kid
+  const curAttrs: Item['attributes'] = current.data?.attributes ?? {}
+  const [attrs, setAttrs] = useState({ enabled: true, nbf: '', exp: '' })
+  useEffect(() => {
+    setAttrs({ enabled: curAttrs.enabled !== false, nbf: toLocalInput(curAttrs.nbf), exp: toLocalInput(curAttrs.exp) })
+  }, [current.data]) // eslint-disable-line react-hooks/exhaustive-deps
+  const patch = useMutation({
+    mutationFn: ({ version, attributes }: { version: string; attributes: Record<string, unknown> }) =>
+      dataCall(r, `${kind}/${name}/${version}`, { method: 'PATCH', body: JSON.stringify({ attributes }) }),
+    onSuccess: () => { qc.invalidateQueries({ queryKey: ['kv', r.id] }); notify('success', 'Properties updated') },
+    onError: (e: Error) => notify('error', 'Update failed', e.message),
+  })
   const addVersion = useMutation({
     mutationFn: () => dataCall(r, `secrets/${name}`, { method: 'PUT', body: JSON.stringify({ value: newValue }) }),
     onSuccess: () => { setNewValue(''); qc.invalidateQueries({ queryKey: ['kv', r.id] }); notify('success', 'New version created') },
@@ -148,11 +188,22 @@ function Detail({ r, kind, name }: { r: Resource; kind: Kind; name: string }) {
       </>}
       {kind === 'keys' && current.data?.key && <pre style={{ fontSize: 12, maxHeight: 160, overflow: 'auto', margin: 0 }}>{JSON.stringify({ kty: current.data.key.kty, key_ops: current.data.key.key_ops, crv: current.data.key.crv, kid: current.data.key.kid }, null, 2)}</pre>}
       {kind === 'certificates' && current.data && <pre style={{ fontSize: 12, maxHeight: 160, overflow: 'auto', margin: 0 }}>{JSON.stringify({ id: current.data.id, x5t: current.data.x5t, subject: current.data.policy?.x509_props?.subject, attributes: current.data.attributes }, null, 2)}</pre>}
+      {curId && (
+        <div style={{ display: 'grid', gap: 6, gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', alignItems: 'end' }}>
+          <Switch checked={attrs.enabled} onChange={(_, d) => setAttrs(a => ({ ...a, enabled: d.checked }))} label="Enabled" />
+          <Field label="Activation date"><Input type="datetime-local" value={attrs.nbf} onChange={(_, d) => setAttrs(a => ({ ...a, nbf: d.value }))} /></Field>
+          <Field label="Expiration date"><Input type="datetime-local" value={attrs.exp} onChange={(_, d) => setAttrs(a => ({ ...a, exp: d.value }))} /></Field>
+          <Button appearance="primary" disabled={patch.isPending}
+            onClick={() => patch.mutate({ version: versionOf(curId), attributes: { enabled: attrs.enabled, nbf: fromLocalInput(attrs.nbf), exp: fromLocalInput(attrs.exp) } })}>Save properties</Button>
+        </div>
+      )}
       <Text weight="semibold">Versions</Text>
       <Table size="small" aria-label="Versions">
-        <TableHeader><TableRow><TableHeaderCell>Version</TableHeaderCell><TableHeaderCell>Created</TableHeaderCell><TableHeaderCell>Status</TableHeaderCell></TableRow></TableHeader>
+        <TableHeader><TableRow><TableHeaderCell>Version</TableHeaderCell><TableHeaderCell>Created</TableHeaderCell><TableHeaderCell>Status</TableHeaderCell><TableHeaderCell /></TableRow></TableHeader>
         <TableBody>{(versions.data ?? []).map(v => (
-          <TableRow key={v.id}><TableCell style={{ fontFamily: 'monospace' }}>{versionOf(v.id)}</TableCell><TableCell>{when(v.attributes.created)}</TableCell><TableCell>{v.attributes.enabled === false ? 'Disabled' : 'Enabled'}</TableCell></TableRow>
+          <TableRow key={v.id}><TableCell style={{ fontFamily: 'monospace' }}>{versionOf(v.id)}</TableCell><TableCell>{when(v.attributes.created)}</TableCell><TableCell>{statusOf(v.attributes).label}</TableCell>
+            <TableCell><Button size="small" appearance="subtle" disabled={patch.isPending}
+              onClick={() => patch.mutate({ version: versionOf(v.id), attributes: { enabled: v.attributes.enabled === false } })}>{v.attributes.enabled === false ? 'Enable' : 'Disable'}</Button></TableCell></TableRow>
         ))}</TableBody>
       </Table>
     </Card>
