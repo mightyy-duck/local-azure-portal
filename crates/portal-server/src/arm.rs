@@ -58,6 +58,7 @@ pub fn router(m: S) -> Router {
             "/subscriptions/{sub}/resourcegroups/{rg}/providers/{ns}/{rtype}/{name}/data/{*rest}",
             axum::routing::any(data_plane),
         )
+        .route("/cosmos-explorer/{rg}/{name}/{*rest}", axum::routing::any(cosmos_explorer))
         .layer(axum::middleware::from_fn(request_ids))
         .with_state(m)
 }
@@ -397,4 +398,44 @@ struct SamplesReq {
 async fn load_samples(State(m): State<S>, Json(q): Json<SamplesReq>) -> ApiResult<Json<Value>> {
     m.docker.ping().await.map_err(|_| Error::Docker("Docker is not available. Is Docker running?".into()))?;
     Ok(Json(json!({"items": m.load_samples(q.accept_eula).await?})))
+}
+
+/// Reverse proxy for the Cosmos emulator's own Data Explorer, so it can be shown inside the portal.
+/// The explorer fails when its parent window is cross-origin, so it is served from the portal's origin;
+/// `config.json` is rewritten so its `/proxy` data calls come back through this route too.
+async fn cosmos_explorer(
+    State(m): State<S>,
+    Path((rg, name, rest)): Path<(String, String, String)>,
+    req: Request,
+) -> ApiResult<Response> {
+    let id = rid(SUBSCRIPTION_ID, &rg, "Microsoft.DocumentDB", "databaseAccounts", &name);
+    let res = m.store.get_resource(&id)?;
+    let port = providers::port_prop(&res, "explorer").ok_or_else(|| Error::Conflict("explorer port unavailable".into()))?;
+    let main = providers::port_prop(&res, "main").unwrap_or(8081);
+    let base = format!("/cosmos-explorer/{}/{}", res.resource_group, res.name);
+    if rest == "config.json" {
+        let body = json!({"PROXY_PATH": format!("{base}/proxy"), "EMULATOR_ENDPOINT": format!("http://localhost:{main}"), "platform": "VNextEmulator"});
+        return Ok(([(header::CONTENT_TYPE, "application/json"), (header::CACHE_CONTROL, "no-store")], body.to_string()).into_response());
+    }
+    let (host, hport) = providers::net::target(&res, "cosmos", port, port);
+    let query = req.uri().query().map(|q| format!("?{q}")).unwrap_or_default();
+    let url = format!("http://{host}:{hport}/{rest}{query}");
+    let method = reqwest::Method::from_bytes(req.method().as_str().as_bytes()).map_err(|e| Error::Invalid(e.to_string()))?;
+    let mut out = reqwest::Client::new().request(method, url);
+    for (k, v) in req.headers() {
+        let k = k.as_str();
+        if !matches!(k, "host" | "content-length" | "connection" | "accept-encoding" | "origin" | "referer") {
+            out = out.header(k, v.as_bytes());
+        }
+    }
+    let body = axum::body::to_bytes(req.into_body(), 64 * 1024 * 1024).await.map_err(|e| Error::Invalid(e.to_string()))?;
+    let resp = out.body(body.to_vec()).send().await.map_err(|e| Error::Provider(format!("explorer unreachable: {e}")))?;
+    let mut builder = Response::builder().status(resp.status().as_u16());
+    for (k, v) in resp.headers() {
+        if matches!(k.as_str(), "content-type" | "cache-control" | "etag" | "x-ms-continuation") || k.as_str().starts_with("x-ms-") {
+            builder = builder.header(k.as_str(), v.as_bytes());
+        }
+    }
+    let bytes = resp.bytes().await.map_err(|e| Error::Provider(e.to_string()))?;
+    builder.body(axum::body::Body::from(bytes)).map_err(|e| Error::Invalid(e.to_string()).into())
 }
