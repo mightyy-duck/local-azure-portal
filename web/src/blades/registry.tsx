@@ -9,6 +9,9 @@ export interface BladeDef {
 
 /** Provider specific blades by resource type (lower case). Add one entry per service explorer. */
 export const providerBlades: Record<string, BladeDef[]> = {
+  'microsoft.documentdb/databaseaccounts': [
+    { key: 'explorer', title: 'Data Explorer', component: lazy(() => import('./CosmosExplorer')) },
+  ],
   'microsoft.sql/servers': [
     { key: 'query', title: 'Query editor', component: lazy(() => import('./SqlEditor')) },
   ],
