@@ -10,5 +10,6 @@ Rules:
 - Stack decisions D1–D9 in `PLAN.md` are settled: Rust (axum/bollard), Vite + React + TS, Fluent v9, NOT Next.js, orchestrator image (not fat image).
 - Keep the UI light and fast: route-level code splitting, lazy Monaco, virtualized tables, SSE not polling.
 - Microsoft logos/trademarks: don't use. EXCEPTION (owner decision 2026-12-14): the official Azure *service icons* from https://az-icons.com are allowed; they live in `web/public/icons/azure/` and are mapped in `web/src/icons.tsx`. Keep the "not affiliated with Microsoft" disclaimer; don't use the Microsoft logo or word-mark. Don't redistribute SQL Server/Cosmos/Service Bus images.
+- **Low-spec first (owner decision 2026-12-14):** the app must run well on 8-16 GB laptops (owner's own machine has 48 GB, so don't tune to it). Idle resources must cost ~0 (auto-stop, start on demand), every container gets a memory cap, show/enforce a RAM budget, start imported/sample environments stopped or lazily, and prefer one shared process over many. Measure RAM before adding a service.
 - Must-have services: Storage, Key Vault, Data Factory (own runner), plus environment export/import for team consistency.
 - Items marked "verify" in the plan are unconfirmed research — check current docs before building on them.

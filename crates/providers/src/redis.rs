@@ -43,9 +43,10 @@ impl ServiceProvider for Redis {
         vec![ContainerSpec {
             name: name.clone(),
             image: format!("redis:{}", res.prop_str("version").unwrap_or("7-alpine")),
-            cmd: Some(vec!["redis-server".into(), "--requirepass".into(), pw, "--appendonly".into(), "yes".into()]),
+            cmd: Some(vec!["redis-server".into(), "--requirepass".into(), pw, "--appendonly".into(), "yes".into(), "--maxmemory".into(), "128mb".into()]),
             ports: vec![(port_prop(res, "main").unwrap_or(6379), 6379)],
             volumes: vec![(volume_name(res, "main"), "/data".into())],
+            memory_mb: Some(192),
             labels: [(LABEL_RESOURCE.to_string(), res.id.clone())].into(),
             ..Default::default()
         }]

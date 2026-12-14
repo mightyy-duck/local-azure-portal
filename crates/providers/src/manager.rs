@@ -20,6 +20,8 @@ pub struct Manager {
     pub docker: DockerHost,
     providers: HashMap<String, Arc<dyn ServiceProvider>>,
     events: broadcast::Sender<Event>,
+    /// resource id -> (last portal activity, last seen network byte count)
+    activity: std::sync::Mutex<HashMap<String, (std::time::Instant, u64)>>,
 }
 
 /// Where to probe for readiness: the provider's ready host port, mapped to the container that publishes it.
@@ -43,7 +45,74 @@ impl Manager {
             docker,
             providers: providers.into_iter().map(|p| (p.info().resource_type.to_lowercase(), p)).collect(),
             events,
+            activity: Default::default(),
         })
+    }
+
+    /// Record that something just used this resource (keeps it from being auto-stopped).
+    pub fn touch(&self, id: &str) {
+        let key = id.to_lowercase();
+        let mut a = self.activity.lock().unwrap();
+        let bytes = a.get(&key).map(|v| v.1).unwrap_or(0);
+        a.insert(key, (std::time::Instant::now(), bytes));
+    }
+
+    /// Start a stopped resource on demand (low-spec machines keep idle resources stopped).
+    pub async fn ensure_running(self: &Arc<Self>, id: &str) -> Result<()> {
+        self.touch(id);
+        let res = self.store.get_resource(id)?;
+        if res.properties.get("powerState").and_then(|v| v.as_str()) == Some("Stopped") {
+            self.set_power(id, "start").await?;
+        }
+        Ok(())
+    }
+
+    /// Stop resources that have been idle (no portal activity and no network traffic) for `idle`.
+    /// Containers keep their volumes, so data survives; they start again on next use.
+    pub fn spawn_idle_reaper(self: &Arc<Self>, idle: Duration) {
+        let m = self.clone();
+        tokio::spawn(async move {
+            let mut tick = tokio::time::interval(Duration::from_secs(60));
+            loop {
+                tick.tick().await;
+                if m.docker.ping().await.is_err() {
+                    continue;
+                }
+                let Ok(all) = m.store.list_resources(None) else { continue };
+                for r in all {
+                    if r.state() != portal_core::ProvisioningState::Succeeded
+                        || r.properties.get("powerState").and_then(|v| v.as_str()) != Some("Running")
+                    {
+                        continue;
+                    }
+                    let Ok(p) = m.provider(&r.rtype) else { continue };
+                    let mut bytes = 0u64;
+                    for s in p.containers(&r) {
+                        bytes += m.docker.net_bytes(&s.name).await.unwrap_or(0);
+                    }
+                    let key = r.id.to_lowercase();
+                    let stop = {
+                        let mut a = m.activity.lock().unwrap();
+                        let e = a.entry(key).or_insert((std::time::Instant::now(), bytes));
+                        // background chatter of a few KB per minute is not "use"; real traffic is
+                        if bytes.saturating_sub(e.1) > 64 * 1024 {
+                            e.0 = std::time::Instant::now();
+                        }
+                        e.1 = bytes;
+                        e.0.elapsed() >= idle
+                    };
+                    if stop {
+                        eprintln!("auto-stopping idle resource {}", r.id);
+                        if m.set_power(&r.id, "stop").await.is_ok() {
+                            if let Ok(mut r2) = m.store.get_resource(&r.id) {
+                                r2.set_prop("autoStopped", json!(true));
+                                let _ = m.store.update_resource(&r2);
+                            }
+                        }
+                    }
+                }
+            }
+        });
     }
 
     pub fn subscribe(&self) -> broadcast::Receiver<Event> {

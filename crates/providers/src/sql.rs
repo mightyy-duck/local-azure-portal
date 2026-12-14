@@ -134,10 +134,12 @@ impl ServiceProvider for SqlServer {
             env: vec![
                 ("ACCEPT_EULA".into(), "Y".into()),
                 ("MSSQL_PID".into(), "Developer".into()),
+                ("MSSQL_MEMORY_LIMIT_MB".into(), "1024".into()), // keep SQL Server from taking all RAM on small machines
                 ("MSSQL_SA_PASSWORD".into(), res.secret_str("password").unwrap_or_default().into()),
             ],
             ports: vec![(port_prop(res, "main").unwrap_or(1433), 1433)],
             volumes: vec![(volume_name(res, "mssql"), "/var/opt/mssql".into())],
+            memory_mb: Some(2048),
             labels: [(LABEL_RESOURCE.to_string(), res.id.clone())].into(),
             platform: Some("linux/amd64".into()),
             ..Default::default()

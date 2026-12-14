@@ -61,6 +61,7 @@ impl ServiceProvider for Storage {
                 (port_prop(res, "table").unwrap_or(10002), 10002),
             ],
             volumes: vec![(volume_name(res, "azurite"), "/data".into())],
+            memory_mb: Some(256),
             labels: [(LABEL_RESOURCE.to_string(), res.id.clone())].into(),
             ..Default::default()
         }]

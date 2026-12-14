@@ -53,6 +53,7 @@ impl ServiceProvider for KeyVault {
             // the vault URI must equal https://localhost:<published port>, so host and container ports match
             ports: vec![(p, p)],
             volumes: vec![(volume_name(res, "lowkey"), "/import".into())],
+            memory_mb: Some(768),
             labels: [(LABEL_RESOURCE.to_string(), res.id.clone())].into(),
             ..Default::default()
         }]

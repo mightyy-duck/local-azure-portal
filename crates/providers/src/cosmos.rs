@@ -146,7 +146,7 @@ impl ServiceProvider for Cosmos {
             ports: vec![(p, p), (e, e), (h, 8080)],
             volumes: vec![(volume_name(res, "cosmos"), "/data".into())],
             labels: [(LABEL_RESOURCE.to_string(), res.id.clone())].into(),
-            memory_mb: None,
+            memory_mb: Some(1024),
             ..Default::default()
         }]
     }

@@ -19,6 +19,10 @@ async fn main() {
         }
     }
     let manager = Manager::new(store, docker, providers::registry());
+    let idle_min: f64 = std::env::var("PORTAL_IDLE_STOP_MINUTES").ok().and_then(|v| v.parse().ok()).unwrap_or(30.0);
+    if idle_min > 0.0 {
+        manager.spawn_idle_reaper(std::time::Duration::from_secs((idle_min * 60.0) as u64));
+    }
     if let Err(e) = manager.reconcile().await {
         tracing::warn!("reconcile failed: {e}");
     }

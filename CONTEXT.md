@@ -94,3 +94,9 @@ Owner authorised autonomous work through Phase 1: decide, test after each featur
 - Windows/macOS/Linux test matrix (only Windows 11 + Docker Desktop was tested).
 - Phase 2: Functions (spike A still open: does the base image contain the `func` host?), Service Bus, Event Hubs, Postgres/MySQL, App Configuration. Phase 3: Data Factory runner (scope in 5a).
 - SQL password is generated per machine; SA connection strings differ between teammates unless secrets are included in the export.
+
+## 9. Low-spec work (2026-12-14, owner rule: support 8-16 GB machines)
+- Idle auto-stop: `PORTAL_IDLE_STOP_MINUTES` (default 30, 0 = off). Reaper checks every 60 s; a resource is idle when the portal hasn't touched it and its container network traffic grew < 64 KB since the last tick. Data stays in volumes.
+- Start on demand: data-plane calls and the Cosmos explorer proxy call `Manager::ensure_running`. Direct SDK/TCP connections do NOT auto-start (needs the planned gateway on a stable port).
+- Memory caps (new containers only): cosmos 1024 MB, key vault 768, redis 192 (+maxmemory 128mb), sql 2048 (+MSSQL_MEMORY_LIMIT_MB=1024), azurite 256.
+- TODO: RAM budget in UI/wizard; start imported/sample environments stopped; per-service-type Docker Desktop grouping + data-preserving recreate migration of old containers; host-based gateway (stable port) spike.

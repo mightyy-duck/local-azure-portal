@@ -272,6 +272,7 @@ async fn data_plane(
 ) -> ApiResult<Response> {
     check_sub(&sub)?;
     let id = rid(&sub, &rg, &ns, &rt, &name);
+    m.ensure_running(&id).await?;
     let res = m.store.get_resource(&id)?;
     if res.state() != portal_core::ProvisioningState::Succeeded {
         return Err(Error::Conflict("resource is not ready".into()).into());
@@ -409,6 +410,7 @@ async fn cosmos_explorer(
     req: Request,
 ) -> ApiResult<Response> {
     let id = rid(SUBSCRIPTION_ID, &rg, "Microsoft.DocumentDB", "databaseAccounts", &name);
+    m.ensure_running(&id).await?;
     let res = m.store.get_resource(&id)?;
     let port = providers::port_prop(&res, "explorer").ok_or_else(|| Error::Conflict("explorer port unavailable".into()))?;
     let main = providers::port_prop(&res, "main").unwrap_or(8081);

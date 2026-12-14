@@ -4,6 +4,9 @@ services:
     build: .
     image: local-azure-portal:dev
     restart: unless-stopped
+    environment:
+      # minutes of no use before a resource is stopped (data is kept; it restarts on next use). 0 = never.
+      PORTAL_IDLE_STOP_MINUTES: ${PORTAL_IDLE_STOP_MINUTES:-30}
     ports:
       - "127.0.0.1:8080:8080"   # bound to localhost only: the portal controls Docker
     volumes:

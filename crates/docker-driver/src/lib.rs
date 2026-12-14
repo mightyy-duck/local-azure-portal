@@ -202,6 +202,21 @@ impl DockerHost {
             Err(e) => Err(e.into()),
         }
     }
+    /// Total network bytes (rx+tx) of a container, used to tell whether anything is talking to it.
+    pub async fn net_bytes(&self, name: &str) -> Result<u64> {
+        let opts = bollard::query_parameters::StatsOptionsBuilder::new().stream(false).one_shot(true).build();
+        let mut s = self.docker.stats(name, Some(opts));
+        let st = match s.next().await {
+            Some(r) => r?,
+            None => return Ok(0),
+        };
+        Ok(st
+            .networks
+            .unwrap_or_default()
+            .values()
+            .map(|n| n.rx_bytes.unwrap_or(0) + n.tx_bytes.unwrap_or(0))
+            .sum())
+    }
     /// Some(true)=running, Some(false)=exists but stopped, None=missing.
     pub async fn is_running(&self, name: &str) -> Result<Option<bool>> {
         match self.docker.inspect_container(name, None).await {
