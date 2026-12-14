@@ -1,14 +1,218 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
+//! Thin wrapper over bollard: network, image pull, container lifecycle, volumes, logs.
+use bollard::models::{ContainerCreateBody, HostConfig, PortBinding, RestartPolicy, RestartPolicyNameEnum};
+use bollard::query_parameters::{
+    CreateContainerOptionsBuilder, CreateImageOptionsBuilder, LogsOptionsBuilder, RemoveContainerOptionsBuilder,
+    StopContainerOptionsBuilder,
+};
+use bollard::Docker;
+use futures_util::StreamExt;
+use std::collections::{BTreeMap, HashMap};
+use std::time::Duration;
+use thiserror::Error;
+
+pub const NETWORK: &str = "localazure";
+pub const LABEL_RESOURCE: &str = "localazure.resource";
+pub const LABEL_MANAGED: &str = "localazure.managed";
+
+#[derive(Debug, Error)]
+pub enum DockerError {
+    #[error("{0}")]
+    Docker(String),
+    #[error("timeout: {0}")]
+    Timeout(String),
+}
+impl From<bollard::errors::Error> for DockerError {
+    fn from(e: bollard::errors::Error) -> Self {
+        DockerError::Docker(e.to_string())
+    }
+}
+pub type Result<T> = std::result::Result<T, DockerError>;
+
+#[derive(Debug, Clone, Default)]
+pub struct ContainerSpec {
+    pub name: String,
+    pub image: String,
+    pub env: Vec<(String, String)>,
+    pub cmd: Option<Vec<String>>,
+    pub entrypoint: Option<Vec<String>>,
+    /// (host port, container port) published on 127.0.0.1
+    pub ports: Vec<(u16, u16)>,
+    /// (named volume, container path)
+    pub volumes: Vec<(String, String)>,
+    pub labels: BTreeMap<String, String>,
+    pub platform: Option<String>,
+    pub memory_mb: Option<i64>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[derive(Clone)]
+pub struct DockerHost {
+    docker: Docker,
+}
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
+impl DockerHost {
+    pub fn connect() -> Result<Self> {
+        Ok(Self { docker: Docker::connect_with_local_defaults()? })
+    }
+    pub async fn ping(&self) -> Result<()> {
+        self.docker.ping().await?;
+        Ok(())
+    }
+    /// Docker server architecture, e.g. "x86_64" / "aarch64".
+    pub async fn arch(&self) -> Result<String> {
+        let v = self.docker.version().await?;
+        Ok(v.arch.unwrap_or_default())
+    }
+
+    pub async fn ensure_network(&self) -> Result<()> {
+        if self.docker.inspect_network(NETWORK, None).await.is_ok() {
+            return Ok(());
+        }
+        self.docker
+            .create_network(bollard::models::NetworkCreateRequest { name: NETWORK.into(), ..Default::default() })
+            .await?;
+        Ok(())
+    }
+
+    pub async fn image_present(&self, image: &str) -> bool {
+        self.docker.inspect_image(image, None::<bollard::query_parameters::InspectImageOptions>).await.is_ok()
+    }
+
+    /// Pull an image if missing. `progress` receives status lines.
+    pub async fn ensure_image(&self, image: &str, progress: impl Fn(String)) -> Result<()> {
+        if self.image_present(image).await {
+            return Ok(());
+        }
+        progress(format!("Pulling image {image}"));
+        let opts = CreateImageOptionsBuilder::new().from_image(image).build();
+        let mut s = self.docker.create_image(Some(opts), None, None);
+        while let Some(item) = s.next().await {
+            let info = item?;
+            if let Some(e) = info.error_detail.and_then(|d| d.message) {
+                return Err(DockerError::Docker(e));
+            }
+            if let Some(st) = info.status {
+                progress(format!("{} {}", st, info.id.unwrap_or_default()).trim().to_string());
+            }
+        }
+        Ok(())
+    }
+
+    pub async fn create_volume(&self, name: &str) -> Result<()> {
+        self.docker
+            .create_volume(bollard::models::VolumeCreateRequest { name: Some(name.into()), ..Default::default() })
+            .await?;
+        Ok(())
+    }
+    pub async fn remove_volume(&self, name: &str) -> Result<()> {
+        match self.docker.remove_volume(name, None::<bollard::query_parameters::RemoveVolumeOptions>).await {
+            Ok(()) => Ok(()),
+            Err(bollard::errors::Error::DockerResponseServerError { status_code: 404, .. }) => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    /// Create (replacing any same-named container) and start a container.
+    pub async fn run(&self, spec: &ContainerSpec) -> Result<()> {
+        let _ = self.remove(&spec.name, false).await;
+        let mut port_bindings: HashMap<String, Option<Vec<PortBinding>>> = HashMap::new();
+        let mut exposed: Vec<String> = vec![];
+        for (host, cont) in &spec.ports {
+            let key = format!("{cont}/tcp");
+            exposed.push(key.clone());
+            port_bindings.insert(
+                key,
+                Some(vec![PortBinding { host_ip: Some("127.0.0.1".into()), host_port: Some(host.to_string()) }]),
+            );
+        }
+        let binds: Vec<String> = spec.volumes.iter().map(|(v, p)| format!("{v}:{p}")).collect();
+        let host_config = HostConfig {
+            port_bindings: Some(port_bindings),
+            binds: if binds.is_empty() { None } else { Some(binds) },
+            network_mode: Some(NETWORK.into()),
+            restart_policy: Some(RestartPolicy {
+                name: Some(RestartPolicyNameEnum::UNLESS_STOPPED),
+                maximum_retry_count: None,
+            }),
+            memory: spec.memory_mb.map(|m| m * 1024 * 1024),
+            ..Default::default()
+        };
+        let mut labels: HashMap<String, String> = spec.labels.clone().into_iter().collect();
+        labels.insert(LABEL_MANAGED.into(), "true".into());
+        let body = ContainerCreateBody {
+            image: Some(spec.image.clone()),
+            env: Some(spec.env.iter().map(|(k, v)| format!("{k}={v}")).collect()),
+            cmd: spec.cmd.clone(),
+            entrypoint: spec.entrypoint.clone(),
+            exposed_ports: Some(exposed),
+            labels: Some(labels),
+            host_config: Some(host_config),
+            ..Default::default()
+        };
+        let mut b = CreateContainerOptionsBuilder::new().name(&spec.name);
+        if let Some(p) = &spec.platform {
+            b = b.platform(p);
+        }
+        self.docker.create_container(Some(b.build()), body).await?;
+        self.docker.start_container(&spec.name, None).await?;
+        Ok(())
+    }
+
+    pub async fn start(&self, name: &str) -> Result<()> {
+        match self.docker.start_container(name, None).await {
+            Ok(_) => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+    pub async fn stop(&self, name: &str) -> Result<()> {
+        let opts = StopContainerOptionsBuilder::new().t(10).build();
+        match self.docker.stop_container(name, Some(opts)).await {
+            Ok(_) => Ok(()),
+            Err(bollard::errors::Error::DockerResponseServerError { status_code: 404, .. }) => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+    pub async fn remove(&self, name: &str, volumes: bool) -> Result<()> {
+        let opts = RemoveContainerOptionsBuilder::new().force(true).v(volumes).build();
+        match self.docker.remove_container(name, Some(opts)).await {
+            Ok(()) => Ok(()),
+            Err(bollard::errors::Error::DockerResponseServerError { status_code: 404, .. }) => Ok(()),
+            Err(e) => Err(e.into()),
+        }
+    }
+    /// Some(true)=running, Some(false)=exists but stopped, None=missing.
+    pub async fn is_running(&self, name: &str) -> Result<Option<bool>> {
+        match self.docker.inspect_container(name, None).await {
+            Ok(i) => Ok(Some(i.state.and_then(|s| s.running).unwrap_or(false))),
+            Err(bollard::errors::Error::DockerResponseServerError { status_code: 404, .. }) => Ok(None),
+            Err(e) => Err(e.into()),
+        }
+    }
+    pub async fn logs(&self, name: &str, tail: u32) -> Result<String> {
+        let opts = LogsOptionsBuilder::new().stdout(true).stderr(true).tail(&tail.to_string()).build();
+        let mut s = self.docker.logs(name, Some(opts));
+        let mut out = String::new();
+        while let Some(chunk) = s.next().await {
+            out.push_str(&chunk?.to_string());
+        }
+        Ok(out)
+    }
+}
+
+/// Find a free TCP port on 127.0.0.1.
+pub fn free_port() -> u16 {
+    std::net::TcpListener::bind("127.0.0.1:0").and_then(|l| l.local_addr()).map(|a| a.port()).unwrap_or(0)
+}
+
+/// Wait until a TCP port on 127.0.0.1 accepts connections.
+pub async fn wait_tcp(port: u16, timeout: Duration) -> Result<()> {
+    let start = std::time::Instant::now();
+    loop {
+        if tokio::net::TcpStream::connect(("127.0.0.1", port)).await.is_ok() {
+            return Ok(());
+        }
+        if start.elapsed() > timeout {
+            return Err(DockerError::Timeout(format!("port {port} not ready after {timeout:?}")));
+        }
+        tokio::time::sleep(Duration::from_millis(500)).await;
     }
 }

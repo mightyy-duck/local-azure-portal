@@ -1,0 +1,246 @@
+use crate::{ApiError, ApiResult};
+use axum::{
+    extract::{Path, Query, Request, State},
+    http::{header, HeaderValue, StatusCode},
+    response::{sse::Event as SseEvent, sse::Sse, IntoResponse, Response},
+    routing::{get, post},
+    Json, Router,
+};
+use futures_util::StreamExt;
+use portal_core::{ids, Error, Resource, SUBSCRIPTION_ID, SUBSCRIPTION_NAME};
+use providers::Manager;
+use serde::Deserialize;
+use serde_json::{json, Value};
+use std::collections::HashMap;
+use std::convert::Infallible;
+use std::sync::Arc;
+use tokio_stream::wrappers::BroadcastStream;
+
+type S = Arc<Manager>;
+
+pub fn router(m: S) -> Router {
+    Router::new()
+        // portal helper API
+        .route("/api/health", get(health))
+        .route("/api/catalog", get(catalog))
+        .route("/api/operations", get(operations))
+        .route("/api/operations/{id}", get(operation))
+        .route("/api/events", get(events))
+        // ARM-style API (path segments are normalised to lower case, see `normalize`)
+        .route("/subscriptions", get(list_subs))
+        .route("/subscriptions/{sub}", get(get_sub))
+        .route("/subscriptions/{sub}/resourcegroups", get(list_groups))
+        .route(
+            "/subscriptions/{sub}/resourcegroups/{rg}",
+            get(get_group).put(put_group).delete(delete_group),
+        )
+        .route("/subscriptions/{sub}/resources", get(list_all))
+        .route("/subscriptions/{sub}/resourcegroups/{rg}/resources", get(list_in_group))
+        .route(
+            "/subscriptions/{sub}/resourcegroups/{rg}/providers/{ns}/{rtype}/{name}",
+            get(get_res).put(put_res).delete(delete_res),
+        )
+        .route("/subscriptions/{sub}/resourcegroups/{rg}/providers/{ns}/{rtype}/{name}/{action}", post(action))
+        .route("/subscriptions/{sub}/resourcegroups/{rg}/providers/{ns}/{rtype}/{name}/logs", get(logs))
+        .with_state(m)
+}
+
+/// ARM paths are case-insensitive: lower-case the fixed segments before routing.
+pub fn normalize<B>(mut req: Request<B>) -> Request<B> {
+    let uri = req.uri().clone();
+    let path: Vec<String> = uri
+        .path()
+        .split('/')
+        .map(|s| match s.to_ascii_lowercase().as_str() {
+            k @ ("subscriptions" | "resourcegroups" | "providers" | "listkeys" | "start" | "stop" | "restart" | "logs") => {
+                k.to_string()
+            }
+            _ => s.to_string(),
+        })
+        .collect();
+    let mut pq = path.join("/");
+    if let Some(q) = uri.query() {
+        pq.push('?');
+        pq.push_str(q);
+    }
+    let mut parts = uri.into_parts();
+    if let Ok(p) = pq.parse() {
+        parts.path_and_query = Some(p);
+        if let Ok(u) = axum::http::Uri::from_parts(parts) {
+            *req.uri_mut() = u;
+        }
+    }
+    req
+}
+
+fn check_sub(sub: &str) -> Result<(), ApiError> {
+    if sub.eq_ignore_ascii_case(SUBSCRIPTION_ID) {
+        Ok(())
+    } else {
+        Err(Error::NotFound(format!("subscription '{sub}'")).into())
+    }
+}
+
+fn res_json(r: &Resource) -> Value {
+    json!({
+        "id": r.id, "name": r.name, "type": r.rtype, "location": r.location,
+        "tags": r.tags, "properties": r.properties,
+    })
+}
+fn group_json(g: &portal_core::ResourceGroup) -> Value {
+    json!({
+        "id": format!("/subscriptions/{SUBSCRIPTION_ID}/resourceGroups/{}", g.name),
+        "name": g.name, "type": "Microsoft.Resources/resourceGroups", "location": g.location,
+        "tags": g.tags, "properties": {"provisioningState": "Succeeded"},
+    })
+}
+
+async fn health(State(m): State<S>) -> Json<Value> {
+    let ok = m.docker.ping().await.is_ok();
+    let arch = if ok { m.docker.arch().await.unwrap_or_default() } else { String::new() };
+    Json(json!({"status": "ok", "docker": ok, "dockerArch": arch, "version": env!("CARGO_PKG_VERSION")}))
+}
+async fn catalog(State(m): State<S>) -> Json<Value> {
+    Json(json!({"value": m.catalog()}))
+}
+async fn operations(State(m): State<S>) -> ApiResult<Json<Value>> {
+    Ok(Json(json!({"value": m.store.list_operations(100)?})))
+}
+async fn operation(State(m): State<S>, Path(id): Path<String>) -> ApiResult<Json<Value>> {
+    let op = m.store.get_operation(&id)?;
+    Ok(Json(json!({"id": op.id, "name": op.id, "status": op.status, "error": if op.status=="Failed" {json!({"message": op.message})} else {Value::Null}})))
+}
+async fn events(State(m): State<S>) -> Sse<impl futures_util::Stream<Item = Result<SseEvent, Infallible>>> {
+    let s = BroadcastStream::new(m.subscribe()).filter_map(|e| async move {
+        let e = e.ok()?;
+        Some(Ok(SseEvent::default().event(e.kind.clone()).data(serde_json::to_string(&e).ok()?)))
+    });
+    Sse::new(s).keep_alive(axum::response::sse::KeepAlive::default())
+}
+
+async fn list_subs() -> Json<Value> {
+    Json(json!({"value": [sub_json()]}))
+}
+fn sub_json() -> Value {
+    json!({"id": format!("/subscriptions/{SUBSCRIPTION_ID}"), "subscriptionId": SUBSCRIPTION_ID,
+           "displayName": SUBSCRIPTION_NAME, "state": "Enabled"})
+}
+async fn get_sub(Path(sub): Path<String>) -> ApiResult<Json<Value>> {
+    check_sub(&sub)?;
+    Ok(Json(sub_json()))
+}
+
+async fn list_groups(State(m): State<S>, Path(sub): Path<String>) -> ApiResult<Json<Value>> {
+    check_sub(&sub)?;
+    Ok(Json(json!({"value": m.store.list_groups()?.iter().map(group_json).collect::<Vec<_>>()})))
+}
+async fn get_group(State(m): State<S>, Path((sub, rg)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    check_sub(&sub)?;
+    Ok(Json(group_json(&m.store.get_group(&rg)?)))
+}
+async fn put_group(
+    State(m): State<S>,
+    Path((sub, rg)): Path<(String, String)>,
+    body: Option<Json<Value>>,
+) -> ApiResult<Response> {
+    check_sub(&sub)?;
+    let body = body.map(|b| b.0).unwrap_or(json!({}));
+    let location = body.get("location").and_then(|v| v.as_str()).unwrap_or(portal_core::DEFAULT_LOCATION);
+    let tags = body.get("tags").and_then(|t| serde_json::from_value(t.clone()).ok()).unwrap_or_default();
+    let (g, created) = m.store.put_group(&rg, location, &tags)?;
+    let code = if created { StatusCode::CREATED } else { StatusCode::OK };
+    Ok((code, Json(group_json(&g))).into_response())
+}
+#[derive(Deserialize, Default)]
+struct DelQ {
+    #[serde(rename = "deleteData")]
+    delete_data: Option<bool>,
+}
+async fn delete_group(
+    State(m): State<S>,
+    Path((sub, rg)): Path<(String, String)>,
+    Query(q): Query<DelQ>,
+) -> ApiResult<StatusCode> {
+    check_sub(&sub)?;
+    m.delete_group(&rg, q.delete_data.unwrap_or(true)).await?;
+    Ok(StatusCode::OK)
+}
+
+async fn list_all(State(m): State<S>, Path(sub): Path<String>) -> ApiResult<Json<Value>> {
+    check_sub(&sub)?;
+    Ok(Json(json!({"value": m.store.list_resources(None)?.iter().map(res_json).collect::<Vec<_>>()})))
+}
+async fn list_in_group(State(m): State<S>, Path((sub, rg)): Path<(String, String)>) -> ApiResult<Json<Value>> {
+    check_sub(&sub)?;
+    m.store.get_group(&rg)?;
+    Ok(Json(json!({"value": m.store.list_resources(Some(&rg))?.iter().map(res_json).collect::<Vec<_>>()})))
+}
+
+type ResPath = Path<(String, String, String, String, String)>;
+fn rid(sub: &str, rg: &str, ns: &str, rtype: &str, name: &str) -> String {
+    ids::resource_id(sub, rg, &format!("{ns}/{rtype}"), name)
+}
+async fn get_res(State(m): State<S>, Path((sub, rg, ns, rt, name)): ResPath) -> ApiResult<Json<Value>> {
+    check_sub(&sub)?;
+    Ok(Json(res_json(&m.store.get_resource(&rid(&sub, &rg, &ns, &rt, &name))?)))
+}
+async fn put_res(
+    State(m): State<S>,
+    Path((sub, rg, ns, rt, name)): ResPath,
+    body: Option<Json<Value>>,
+) -> ApiResult<Response> {
+    check_sub(&sub)?;
+    let body = body.map(|b| b.0).unwrap_or(json!({}));
+    let (res, op) = m.put_resource(&sub, &rg, &format!("{ns}/{rt}"), &name, &body).await?;
+    let mut resp = match &op {
+        Some(_) => (StatusCode::CREATED, Json(res_json(&res))).into_response(),
+        None => (StatusCode::OK, Json(res_json(&res))).into_response(),
+    };
+    if let Some(op) = op {
+        if let Ok(v) = HeaderValue::from_str(&format!("/api/operations/{}", op.id)) {
+            resp.headers_mut().insert("Azure-AsyncOperation", v);
+        }
+    }
+    Ok(resp)
+}
+async fn delete_res(
+    State(m): State<S>,
+    Path((sub, rg, ns, rt, name)): ResPath,
+    Query(q): Query<DelQ>,
+) -> ApiResult<StatusCode> {
+    check_sub(&sub)?;
+    let id = rid(&sub, &rg, &ns, &rt, &name);
+    if m.store.find_resource(&id)?.is_none() {
+        return Ok(StatusCode::NO_CONTENT); // ARM: deleting a missing resource succeeds
+    }
+    m.delete_resource(&id, q.delete_data.unwrap_or(true)).await?;
+    Ok(StatusCode::OK)
+}
+async fn action(
+    State(m): State<S>,
+    Path((sub, rg, ns, rt, name, action)): Path<(String, String, String, String, String, String)>,
+) -> ApiResult<Response> {
+    check_sub(&sub)?;
+    let id = rid(&sub, &rg, &ns, &rt, &name);
+    match action.as_str() {
+        "listkeys" | "listconnectionstrings" => {
+            let c = m.connection(&id)?;
+            Ok(Json(json!(c)).into_response())
+        }
+        "start" | "stop" | "restart" => {
+            let r = m.set_power(&id, &action).await?;
+            Ok(Json(res_json(&r)).into_response())
+        }
+        _ => Err(Error::Invalid(format!("unknown action '{action}'")).into()),
+    }
+}
+async fn logs(
+    State(m): State<S>,
+    Path((sub, rg, ns, rt, name)): ResPath,
+    Query(q): Query<HashMap<String, String>>,
+) -> ApiResult<Response> {
+    check_sub(&sub)?;
+    let tail = q.get("tail").and_then(|t| t.parse().ok()).unwrap_or(200);
+    let text = m.logs(&rid(&sub, &rg, &ns, &rt, &name), tail).await?;
+    Ok(([(header::CONTENT_TYPE, "text/plain; charset=utf-8")], text).into_response())
+}
