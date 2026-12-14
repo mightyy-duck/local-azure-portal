@@ -1,0 +1,68 @@
+# CONTEXT — Session handoff (read this first in a new session)
+
+Created: 2026-12-14. Written at the end of the planning session so nothing is lost.
+Status: **planning only. No code exists yet.** Next step is Phase 0 / the spikes in `PLAN.md` §11.
+
+## 1. The owner's original request (paraphrased, nothing dropped)
+- Wants a web app that is **like the real Azure Portal**.
+- Inspired by the **Cosmos DB emulator**: run everything on a local device from **one image** (Cosmos, Microsoft SQL, Azure Functions…).
+- The web app is a **portal core**: the user selects the service they need (e.g. Cosmos DB) and the app **provides a new container / instance** of it. If the user needs Azure Functions, the app provides it too.
+- Knows Azure Functions locally has **no UI** and **also wants that UI**.
+- Portal should look like the real one and include **as many services as are possible on a local device**.
+- Asked for research on the internet and a written plan, created in a new project directory.
+
+## 2. Follow-up requirements (later in the session)
+- Wants **light weight and fast UI**; asked about **Rust or Next.js with TypeScript**; UI should **copy the real portal**. → Decision: Rust backend + Vite/React/TS frontend (not Next.js). See D2–D4 in `PLAN.md`.
+- Purpose: the owner and their **junior developers need the same local setup/settings** → environment export/import feature (core).
+- **Must-have services**: cloud storage (Azure Storage), **Key Vault**, **Azure Data Factory**. ("I really need that.")
+- Asked that the plan include everything needed and that this session's info be preserved because they will leave this session and start developing in the project.
+
+## 3. Decisions (see PLAN.md §2 for the table)
+- Orchestrator image (portal pulls sibling containers via Docker socket), not an all-in-one fat image.
+- Rust (axum, tokio, bollard, SQLite, utoipa, rust-embed) backend; Vite + React + TS + Fluent UI v9 frontend; TanStack Router/Query; Monaco lazy-loaded; React Flow for ADF canvas.
+- Providers = compiled-in Rust modules implementing a `ServiceProvider` trait; Create wizard generated from each provider's JSON schema.
+- Key Vault via **Lowkey Vault** (community emulator). Storage via **Azurite**. Data Factory via **our own runner** (no emulator exists).
+- Roadmap order: Phase 0 foundation + Redis → Phase 1 Storage, Key Vault, SQL, Cosmos, env export/import → Phase 2 Functions, Service Bus, Event Hubs, Postgres/MySQL, App Config → Phase 3 Data Factory runner + extras → Phase 4 hardening.
+  - (The owner stressed Key Vault and Data Factory; Key Vault is in Phase 1, Data Factory is Phase 3 but should start right after Functions. Re-prioritise with the owner if Data Factory is more urgent.)
+
+## 4. Key research findings (verify before relying; search results were partly thin)
+- Cosmos DB: Microsoft Linux emulator in Docker (gateway :8081), vNext emulator reported GA; doesn't cover all auth behaviour.
+- Service Bus emulator needs a SQL Server container; Event Hubs emulator needs Azurite.
+- Azurite: official OSS emulator for Blob/Queue/Table; no UI.
+- Functions: Core Tools + language-specific base images (`mcr.microsoft.com/azure-functions/<lang>`). **Unverified**: whether images include the `func` host; one forum report suggested `/functions_debugging_cli/func` missing. In-process model support ends 2026-11-10 → use isolated worker models.
+- Key Vault: no official emulator. Lowkey Vault (`nagyesta/lowkey-vault`, docker run -p 8443:8443, API 7.2 / partly 7.3–7.5, creds required but ignored, NOT secure, not full feature set). Alternatives: basistheory and jamesgoulddev emulators.
+- Data Factory: **no emulator found**. Only Microsoft's `data-factory-testing-framework` (unit tests/expression eval) and `Azure.DataFactory.LocalEnvironment` (debug custom .NET activities). Real end-to-end runs need real ADF.
+- No open-source Azure Portal UI clone exists; third-party API emulators (Floci AZ, miniblue, azlocal, Amber, LocalStack for Azure) have no portal UI. Our gap.
+- Also available: App Configuration emulator (OSS), Kusto emulator (Docker).
+
+## 5a. Owner answers (2026-12-14, session 2) — these supersede the open questions below
+1. Host OS: **Windows + macOS + Linux** (incl. Apple Silicon → arch detection / amd64-only emulator handling is required, not optional).
+2. **Private/internal** for now; no license chosen.
+3. **ARM REST surface (az CLI / SDK / Terraform) is a v1 goal** (changes the earlier "later" plan: Phase 0/1 must expose ARM-style endpoints, api-versions, async operation headers).
+4. Service order: **keep current** (Redis → Storage → Key Vault → Cosmos → SQL → Functions → Data Factory).
+5. ADF day-to-day scope: **Copy (Blob/SQL/CSV/JSON), control flow, Stored Procedure/Script, Lookup/Get Metadata/Web**.
+6. Real secrets **sometimes** go into Key Vault → Lowkey Vault is not secure; need a mitigation (see 5b).
+
+## 5b. New open items created by those answers
+- ARM v1 scope: which resource types/api-versions first? Does `az`/Terraform need to authenticate (fake token endpoint)? Re-plan Phase 0/1 and its size.
+- Real secrets: choose encrypt-at-rest for the Key Vault data volume, exclude secrets from env export by default (or encrypt the export with a passphrase), or warn-only.
+- Cross-platform: Docker socket path differs on Windows (named pipe) / Mac / Linux; test matrix and amd64-only emulators on Apple Silicon.
+
+## 5. Open questions for the owner (original list; answered in 5a)
+1. Primary host OS (Windows + Docker Desktop assumed — the dev machine is Windows 11 — confirm juniors' OSes; affects Docker socket mount and image arch).
+2. Open source (which license) or private/internal project?
+3. Should Azure CLI / SDK / Terraform compatibility (ARM REST surface) be a v1 goal or later? (Current plan: later.)
+4. Confirm first services to ship (current plan: Redis proof → Storage → Key Vault → Cosmos → SQL → Functions → Data Factory).
+5. Data Factory scope: which activities and connectors do they actually use day-to-day? (Determines the runner's priority list.)
+6. Does the team need real secrets handling? (Lowkey Vault is dev-only; confirm no production secrets go into it.)
+
+## 6. Working notes / preferences observed
+- Owner prefers a concrete recommendation over a survey of options.
+- Owner's machine: Windows 11, shell PowerShell/Git Bash; project lives in `Documents/Coding/local-azure-portal/`.
+- No git repo initialised yet. Initialise one when scaffolding.
+
+## 7. Suggested first actions in the new session
+1. `git init`, create the monorepo layout from `PLAN.md` §12.
+2. Run the spikes in `PLAN.md` §11 (A: Functions host, B: Cosmos via bollard, C: Lowkey Vault via bollard, D: Fluent shell + bundle size).
+3. Implement the provider trait + Redis provider end to end (create → container → health → Overview blade).
+4. Then Storage → Key Vault → Cosmos → SQL, then environment export/import.
