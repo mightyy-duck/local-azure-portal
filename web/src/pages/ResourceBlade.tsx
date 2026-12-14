@@ -1,11 +1,11 @@
-import { Suspense, useState } from 'react'
+import { Fragment, Suspense, useState } from 'react'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, DialogTrigger, Field, Input,
   MessageBar, MessageBarBody, Spinner, Text, tokens, Checkbox,
 } from '@fluentui/react-components'
-import { Copy, Eye, EyeOff, Play, RefreshCw, Repeat, Square, Trash2 } from 'lucide-react'
+import { Copy, ExternalLink, Eye, EyeOff, Play, RefreshCw, Repeat, Square, Trash2 } from 'lucide-react'
 import { apis, parseId, Resource } from '../api'
 import { notify, useProgress } from '../events'
 import { Card, Loading, StatusBadge, friendlyType } from '../ui'
@@ -103,29 +103,83 @@ export function ResourceBlade() {
   )
 }
 
+/** Copyable value (URL, host name, id) shown in Essentials / Endpoints. */
+function CopyValue({ value, label }: { value: string; label: string }) {
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, minWidth: 0, maxWidth: '100%' }}>
+      <span style={{ fontFamily: 'ui-monospace, Consolas, monospace', overflowWrap: 'anywhere' }}>{value}</span>
+      <Button size="small" appearance="subtle" aria-label={`Copy ${label}`} title="Copy to clipboard" icon={<Copy />}
+        onClick={() => { navigator.clipboard?.writeText(value); notify('info', 'Copied', label) }} />
+    </span>
+  )
+}
+const isCopyable = (k: string, v: string) => !/^note$/i.test(k) && v.length > 0
+const link = (v: string) => /^https?:\/\//.test(v)
+
 function Overview({ r }: { r: Resource }) {
   const p = parseId(r.id)
   const progress = useProgress(r.id)
-  const rows: [string, React.ReactNode][] = [
-    ['Resource group', p.rg], ['Status', <StatusBadge key="s" r={r} />], ['Location', r.location], ['Type', r.type],
-    ['Subscription ID', r.id.split('/')[2]],
-    ...Object.entries(r.tags).map(([k, v]) => [`Tag: ${k}`, v] as [string, string]),
+  const ready = r.properties.provisioningState === 'Succeeded'
+  const conn = useQuery({ queryKey: ['connection', r.id.toLowerCase()], queryFn: () => apis.connection(r.id), enabled: ready, retry: false })
+  const catalog = useQuery({ queryKey: ['catalog'], queryFn: apis.catalog })
+  const item = catalog.data?.find(c => c.resource_type.toLowerCase() === r.type.toLowerCase())
+  const pr = r.properties
+  const essentials: [string, React.ReactNode][] = [
+    ['Resource group', <Link key="rg" to="/group/$rg" params={{ rg: p.rg }}>{p.rg}</Link>],
+    ['Status', <StatusBadge key="s" r={r} />],
+    ['Location', r.location],
+    ['Subscription', 'Local subscription'],
+    ['Subscription ID', <CopyValue key="sid" value={r.id.split('/')[2]} label="Subscription ID" />],
+    ['Resource ID', <CopyValue key="rid" value={r.id} label="Resource ID" />],
+    ...(pr.version ? [['Version', String(pr.version)] as [string, string]] : []),
+    ...(pr.protocol ? [['Protocol', String(pr.protocol).toUpperCase()] as [string, string]] : []),
+    ['Tags', Object.keys(r.tags).length ? Object.entries(r.tags).map(([k, v]) => `${k}: ${v}`).join(', ') : '—'],
   ]
+  const endpoints = Object.entries(conn.data?.endpoints ?? {}).filter(([k, v]) => isCopyable(k, v))
+  const ports = Object.entries((pr.ports ?? {}) as Record<string, number>)
   return (
     <>
-      {r.properties.provisioningState === 'Creating' && (
+      {pr.provisioningState === 'Creating' && (
         <MessageBar intent="info"><MessageBarBody><Spinner size="tiny" style={{ display: 'inline-flex', marginRight: 8 }} />Deployment in progress… {progress}</MessageBarBody></MessageBar>
+      )}
+      {pr.autoStopped && pr.powerState === 'Stopped' && (
+        <MessageBar intent="info"><MessageBarBody>Stopped automatically after being idle to save memory. Your data is kept; it starts again when you use it in the portal, or press Start.</MessageBarBody></MessageBar>
       )}
       <Card>
         <Text weight="semibold" size={400} block style={{ marginBottom: 8 }}>Essentials</Text>
         <div style={{ display: 'grid', gridTemplateColumns: '180px 1fr', rowGap: 6 }}>
-          {rows.map(([k, v]) => <><Text key={k} style={{ color: tokens.colorNeutralForeground3 }}>{k}</Text><div>{v}</div></>)}
+          {essentials.map(([k, v]) => <Fragment key={k}><Text style={{ color: tokens.colorNeutralForeground3 }}>{k}</Text><div style={{ minWidth: 0 }}>{v}</div></Fragment>)}
         </div>
       </Card>
+      {endpoints.length > 0 && (
+        <Card>
+          <Text weight="semibold" size={400} block style={{ marginBottom: 8 }}>Endpoints</Text>
+          <div style={{ display: 'grid', gridTemplateColumns: '180px 1fr', rowGap: 6 }}>
+            {endpoints.map(([k, v]) => (
+              <Fragment key={k}>
+                <Text style={{ color: tokens.colorNeutralForeground3, textTransform: 'capitalize' }}>{k}</Text>
+                <div style={{ minWidth: 0, display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <CopyValue value={v} label={k} />
+                  {link(v) && <a href={v} target="_blank" rel="noreferrer" title="Open"><ExternalLink /></a>}
+                </div>
+              </Fragment>
+            ))}
+          </div>
+          <Text size={200} block style={{ color: tokens.colorNeutralForeground3, marginTop: 8 }}>Keys and connection strings are on the Connection tab.</Text>
+        </Card>
+      )}
       <Card>
-        <Text weight="semibold" size={400} block style={{ marginBottom: 8 }}>Properties</Text>
-        <pre style={{ margin: 0, fontSize: 12, overflow: 'auto' }}>{JSON.stringify(r.properties, null, 2)}</pre>
+        <Text weight="semibold" size={400} block style={{ marginBottom: 8 }}>Runtime</Text>
+        <div style={{ display: 'grid', gridTemplateColumns: '180px 1fr', rowGap: 6 }}>
+          <Text style={{ color: tokens.colorNeutralForeground3 }}>Power state</Text><div>{pr.powerState ?? '—'}</div>
+          {item && <><Text style={{ color: tokens.colorNeutralForeground3 }}>Memory (estimated)</Text><div>about {item.est_ram_mb} MB while running; 0 when stopped</div></>}
+          {ports.map(([k, v]) => <Fragment key={k}><Text style={{ color: tokens.colorNeutralForeground3 }}>Port: {k}</Text><div><CopyValue value={String(v)} label={`${k} port`} /></div></Fragment>)}
+        </div>
       </Card>
+      <details>
+        <summary style={{ cursor: 'pointer' }}><Text weight="semibold">JSON view</Text></summary>
+        <Card><pre style={{ margin: 0, fontSize: 12, overflow: 'auto' }}>{JSON.stringify(r, null, 2)}</pre></Card>
+      </details>
     </>
   )
 }

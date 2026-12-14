@@ -1,20 +1,19 @@
 import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from '@tanstack/react-router'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery } from '@tanstack/react-query'
 import {
-  Breadcrumb, BreadcrumbButton, BreadcrumbDivider, BreadcrumbItem, Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface,
-  DialogTitle, DialogTrigger, Dropdown, Input, MessageBar, MessageBarBody, Option, Table, TableBody, TableCell, TableHeader, TableHeaderCell,
+  Breadcrumb, BreadcrumbButton, BreadcrumbDivider, BreadcrumbItem, Button, Dropdown, Input, MessageBar, MessageBarBody, Option, Table, TableBody, TableCell, TableHeader, TableHeaderCell,
   TableRow, Text, tokens,
 } from '@fluentui/react-components'
 import { Plus, RefreshCw, Trash2 } from 'lucide-react'
 import { apis, SUB } from '../api'
 import { ServiceIcon } from '../icons'
+import { DeleteGroupDialog } from './DeleteGroupDialog'
 import { Card, friendlyType, Loading, resourceLink, StatusBadge } from '../ui'
 
 export function ResourceGroup() {
   const { rg } = useParams({ from: '/group/$rg' })
   const nav = useNavigate()
-  const qc = useQueryClient()
   const groups = useQuery({ queryKey: ['groups'], queryFn: apis.groups })
   const all = useQuery({ queryKey: ['resources'], queryFn: apis.resources })
   const [filter, setFilter] = useState('')
@@ -30,10 +29,6 @@ export function ResourceGroup() {
   )
   const inGroup = (all.data ?? []).filter(r => r.id.split('/')[4].toLowerCase() === rg.toLowerCase())
   const types = [...new Set(inGroup.map(r => r.type))].sort()
-  const del = useMutation({
-    mutationFn: () => apis.deleteGroup(rg),
-    onSuccess: () => { qc.invalidateQueries(); nav({ to: '/groups' }) },
-  })
 
   if (groups.isLoading || all.isLoading) return <Loading />
   if (!group) return <div style={{ padding: 24 }}><MessageBar intent="error"><MessageBarBody>Resource group “{rg}” was not found.</MessageBarBody></MessageBar></div>
@@ -93,17 +88,7 @@ export function ResourceGroup() {
         </Card>
         <Text size={200} style={{ color: tokens.colorNeutralForeground3 }}>As in Azure, resource groups are flat (they cannot be nested). Child items such as databases, containers and secrets live inside their resource.</Text>
       </div>
-      <Dialog open={confirm} onOpenChange={(_, d) => setConfirm(d.open)}>
-        <DialogSurface><DialogBody>
-          <DialogTitle>Delete resource group “{rg}”?</DialogTitle>
-          <DialogContent>This deletes all {inGroup.length} resources in the group, including their containers and data.
-            {del.error ? <MessageBar intent="error"><MessageBarBody>{(del.error as Error).message}</MessageBarBody></MessageBar> : null}</DialogContent>
-          <DialogActions>
-            <DialogTrigger disableButtonEnhancement><Button>Cancel</Button></DialogTrigger>
-            <Button appearance="primary" disabled={del.isPending} onClick={() => del.mutate()}>{del.isPending ? 'Deleting…' : 'Delete'}</Button>
-          </DialogActions>
-        </DialogBody></DialogSurface>
-      </Dialog>
+      <DeleteGroupDialog rg={confirm ? rg : null} onClose={() => setConfirm(false)} onDeleted={() => nav({ to: '/groups' })} />
     </div>
   )
 }

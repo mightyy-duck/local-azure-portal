@@ -306,6 +306,9 @@ impl Manager {
         let _ = self.store.finish_operation(&op.id, ok, &r.as_ref().err().map(|e| e.to_string()).unwrap_or_default());
         r?;
         res.set_prop("powerState", json!(if action == "stop" { "Stopped" } else { "Running" }));
+        if action != "stop" {
+            res.set_prop("autoStopped", json!(false));
+        }
         self.store.update_resource(&res)?;
         self.emit("resource", id, json!({"powerState": res.properties["powerState"]}));
         Ok(res)

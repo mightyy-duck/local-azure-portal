@@ -2,13 +2,14 @@ import { useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
-  Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, DialogTrigger, Input,
+  Button, Input,
   MessageBar, MessageBarBody, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow,
 } from '@fluentui/react-components'
 import { Plus, Trash2 } from 'lucide-react'
 import { apis } from '../api'
 import { ServiceIcon } from '../icons'
 import { Card, Loading, PageHeader } from '../ui'
+import { DeleteGroupDialog } from './DeleteGroupDialog'
 
 export function Groups() {
   const qc = useQueryClient()
@@ -19,10 +20,6 @@ export function Groups() {
   const add = useMutation({
     mutationFn: () => apis.putGroup(name),
     onSuccess: () => { setName(''); qc.invalidateQueries({ queryKey: ['groups'] }) },
-  })
-  const del = useMutation({
-    mutationFn: (n: string) => apis.deleteGroup(n),
-    onSuccess: () => { setConfirm(null); qc.invalidateQueries({ queryKey: ['groups'] }); qc.invalidateQueries({ queryKey: ['resources'] }) },
   })
   if (groups.isLoading) return <Loading />
   const count = (g: string) => (resources.data ?? []).filter(r => r.id.split('/')[4].toLowerCase() === g.toLowerCase()).length
@@ -35,7 +32,6 @@ export function Groups() {
           <Button icon={<Plus />} appearance="primary" disabled={!name || add.isPending} onClick={() => add.mutate()}>Create</Button>
         </div>
         {add.error && <MessageBar intent="error"><MessageBarBody>{(add.error as Error).message}</MessageBarBody></MessageBar>}
-        {del.error && <MessageBar intent="error"><MessageBarBody>{(del.error as Error).message}</MessageBarBody></MessageBar>}
         <Card style={{ padding: 0 }}>
           <Table aria-label="Resource groups">
             <TableHeader><TableRow><TableHeaderCell>Name</TableHeaderCell><TableHeaderCell>Resources</TableHeaderCell><TableHeaderCell /></TableRow></TableHeader>
@@ -50,16 +46,7 @@ export function Groups() {
           </Table>
         </Card>
       </div>
-      <Dialog open={!!confirm} onOpenChange={(_, d) => !d.open && setConfirm(null)}>
-        <DialogSurface><DialogBody>
-          <DialogTitle>Delete resource group “{confirm}”?</DialogTitle>
-          <DialogContent>This deletes all {confirm ? count(confirm) : 0} resources in the group, including their containers and data.</DialogContent>
-          <DialogActions>
-            <DialogTrigger disableButtonEnhancement><Button>Cancel</Button></DialogTrigger>
-            <Button appearance="primary" disabled={del.isPending} onClick={() => confirm && del.mutate(confirm)}>{del.isPending ? 'Deleting…' : 'Delete'}</Button>
-          </DialogActions>
-        </DialogBody></DialogSurface>
-      </Dialog>
+      <DeleteGroupDialog rg={confirm} onClose={() => setConfirm(null)} />
     </>
   )
 }
