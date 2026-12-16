@@ -84,7 +84,12 @@ export function CreateWizard() {
             <div style={{ display: 'grid', gap: 12 }}>
               {Object.keys(schema).length === 0 && <Text>No additional settings.</Text>}
               {Object.entries(schema).map(([k, p]) => (
-                <SchemaField key={k} k={k} p={p} value={props[k]} onChange={v => setProps(s => ({ ...s, [k]: v }))} />
+                <SchemaField key={k} k={k} p={p} value={props[k]} parent={p.enumBy ? ((props[p.enumBy.field] as string) ?? (schema[p.enumBy.field]?.default as string) ?? schema[p.enumBy.field]?.enum?.[0]) : undefined}
+                  onChange={v => setProps(s => {
+                    const next: Record<string, unknown> = { ...s, [k]: v }
+                    for (const [dk, dp] of Object.entries(schema)) if (dp.enumBy?.field === k) delete next[dk] // dependent choice is reset
+                    return next
+                  })} />
               ))}
             </div>
           )}
@@ -116,8 +121,20 @@ export function CreateWizard() {
   )
 }
 
-function SchemaField({ k, p, value, onChange }: { k: string; p: SchemaProp; value: unknown; onChange: (v: unknown) => void }) {
+function SchemaField({ k, p, value, parent, onChange }: { k: string; p: SchemaProp; value: unknown; parent?: string; onChange: (v: unknown) => void }) {
   const label = p.title ?? k
+  if (p.enumBy) {
+    const opts = p.enumBy.values[parent ?? ''] ?? []
+    const def = p.enumBy.defaults?.[parent ?? ''] ?? opts[0]
+    const v = (value as string) ?? def
+    return (
+      <Field label={label} hint={p.description}>
+        <Dropdown value={v === def ? `${v} (default)` : v} selectedOptions={[v]} onOptionSelect={(_, d) => onChange(d.optionValue)}>
+          {opts.map(e => <Option key={e} value={e} text={e}>{e === def ? `${e} (default)` : e}</Option>)}
+        </Dropdown>
+      </Field>
+    )
+  }
   if (p.enum) {
     const v = (value as string) ?? (p.default as string) ?? p.enum[0]
     return (

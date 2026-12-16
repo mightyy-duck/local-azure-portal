@@ -5,7 +5,7 @@ import {
   Badge, Button, Input, makeStyles, mergeClasses, MessageBar, MessageBarBody, Popover, PopoverSurface, PopoverTrigger,
   Text, tokens, Tooltip,
 } from '@fluentui/react-components'
-import { Bell, History, House, List, Menu, Moon, Plus, RefreshCcw, Search, Sun, X } from 'lucide-react'
+import { Bell, Gauge, History, House, List, Menu, Moon, Plus, RefreshCcw, Search, Sun, X } from 'lucide-react'
 import { apis } from './api'
 import { clearNotices, markAllRead, useNotices } from './events'
 import { toggleTheme, useTheme } from './theme'
@@ -17,7 +17,7 @@ const useStyles = makeStyles({
     display: 'flex', alignItems: 'center', gap: '12px', height: '48px', padding: '0 12px', flexShrink: 0,
     backgroundColor: '#1b1a19', color: '#fff',
   },
-  brand: { fontWeight: 600, fontSize: '16px', color: '#fff', textDecoration: 'none', whiteSpace: 'nowrap' },
+  brand: { display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 600, fontSize: '16px', color: '#fff', textDecoration: 'none', whiteSpace: 'nowrap' },
   search: { flex: 1, maxWidth: '640px', marginLeft: '12px' },
   topBtn: { color: '#fff', minWidth: 'auto' },
   body: { display: 'flex', flex: 1, minHeight: 0 },
@@ -25,7 +25,8 @@ const useStyles = makeStyles({
     width: '240px', flexShrink: 0, padding: '8px 0', overflowY: 'auto',
     backgroundColor: tokens.colorNeutralBackground1, borderRight: `1px solid ${tokens.colorNeutralStroke2}`,
   },
-  navCollapsed: { width: '0px', padding: 0, overflow: 'hidden', borderRight: 'none' },
+  navCollapsed: { width: '56px', overflowX: 'hidden' },
+  navItemCollapsed: { padding: '8px 16px', gap: 0, '& > span:last-child': { display: 'none' } },
   navItem: {
     display: 'flex', alignItems: 'center', gap: '12px', padding: '8px 16px', textDecoration: 'none',
     color: tokens.colorNeutralForeground1, fontSize: '14px',
@@ -42,6 +43,7 @@ const NAV = [
   { to: '/resources', label: 'All resources', icon: <List /> },
   { to: '/groups', label: 'Resource groups', icon: <ServiceIcon type="resourcegroup" size={24} /> },
   { to: '/activity', label: 'Activity log', icon: <History /> },
+  { to: '/traffic', label: 'Traffic shaper', icon: <Gauge /> },
   { to: '/environment', label: 'Environment', icon: <RefreshCcw /> },
 ]
 
@@ -78,7 +80,8 @@ function Notifications() {
 
 export function Shell() {
   const s = useStyles()
-  const [open, setOpen] = useState(true)
+  const [open, setOpen] = useState(() => localStorage.getItem('nav-open') !== '0')
+  const toggleNav = () => setOpen(o => { localStorage.setItem('nav-open', o ? '0' : '1'); return !o })
   const [q, setQ] = useState('')
   const nav = useNavigate()
   const path = useRouterState({ select: r => r.location.pathname })
@@ -89,8 +92,8 @@ export function Shell() {
   return (
     <div className={s.root}>
       <header className={s.top}>
-        <Button appearance="transparent" className={s.topBtn} aria-label="Toggle navigation" icon={<Menu />} onClick={() => setOpen(o => !o)} />
-        <Link to="/" className={s.brand}>Local Azure Portal</Link>
+        <Button appearance="transparent" className={s.topBtn} aria-label="Toggle navigation" icon={<Menu />} onClick={toggleNav} />
+        <Link to="/" className={s.brand}><img src="/logo.svg" alt="" width={26} height={26} />Local Azure Portal</Link>
         <form className={s.search} onSubmit={e => { e.preventDefault(); nav({ to: '/resources', search: { q } }) }}>
           <Input value={q} onChange={(_, d) => setQ(d.value)} placeholder="Search resources" contentBefore={<Search />} style={{ width: '100%' }} />
         </form>
@@ -104,13 +107,13 @@ export function Shell() {
       <div className={s.body}>
         <nav className={mergeClasses(s.nav, !open && s.navCollapsed)} aria-label="Primary">
           {NAV.map(n => (
-            <Link key={n.to} to={n.to} className={mergeClasses(s.navItem, (n.to === '/' ? path === '/' : path.startsWith(n.to)) && s.navActive)}>
+            <Link key={n.to} to={n.to} title={n.label} className={mergeClasses(s.navItem, !open && s.navItemCollapsed, (n.to === '/' ? path === '/' : path.startsWith(n.to)) && s.navActive)}>
               {n.icon}<span>{n.label}</span>
             </Link>
           ))}
-          <Text size={200} style={{ padding: '16px 16px 4px', display: 'block', color: tokens.colorNeutralForeground3 }}>Services</Text>
+          <Text size={200} style={{ padding: '16px 16px 4px', display: open ? 'block' : 'none', color: tokens.colorNeutralForeground3 }}>Services</Text>
           {catalog.data?.map(c => (
-            <Link key={c.resource_type} to="/service/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} className={mergeClasses(s.navItem, path.toLowerCase().startsWith(`/service/${c.resource_type.toLowerCase()}`) && s.navActive)}>
+            <Link key={c.resource_type} to="/service/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} title={c.title} className={mergeClasses(s.navItem, !open && s.navItemCollapsed, path.toLowerCase().startsWith(`/service/${c.resource_type.toLowerCase()}`) && s.navActive)}>
               <ServiceIcon type={c.resource_type} size={24} /><span>{c.title}</span>
             </Link>
           ))}

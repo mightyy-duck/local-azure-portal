@@ -141,7 +141,6 @@ impl ServiceProvider for SqlServer {
             volumes: vec![(volume_name(res, "mssql"), "/var/opt/mssql".into())],
             memory_mb: Some(2048),
             labels: [(LABEL_RESOURCE.to_string(), res.id.clone())].into(),
-            platform: Some("linux/amd64".into()),
             ..Default::default()
         }]
     }

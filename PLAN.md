@@ -178,6 +178,7 @@ No emulator exists, so we build one. Goal: **pipelines authored locally use stan
 **Phase 2 — Compute & messaging**
 - **Functions** provider (all runtimes), deploy, invoke/test, logs, settings.
 - Service Bus + Event Hubs (+ explorers). Postgres/MySQL. App Configuration.
+- **Container Registry + App Service (container apps)** — see §13 (proposed, owner to approve before build).
 
 **Phase 3 — Data Factory & breadth**
 - **ADF runner** + Author/Manage/Monitor UI.
@@ -257,3 +258,53 @@ local-azure-portal/
 ```
 
 Open questions are tracked in `CONTEXT.md`.
+
+---
+
+## 13. App Service + Container Registry (PROPOSED 2026-12-15 — not built; owner approves first)
+
+**Owner request:** add *App Service* and *Azure Container Registry (ACR)* so an app image can be stored in "ACR" and run by App Service. Faking the upload (e.g. copy to `C:/images/<abc>` and say "uploaded") only if there is no real way.
+
+**Finding: there is a real way, no pretending needed.** ACR is, at the data plane, a standard OCI/Docker Registry v2 server. The CNCF Distribution image (`registry:2`, multi-arch incl. arm64 — checked 2026-12-15, ~10-30 MB RAM idle) speaks the same protocol, so `docker push/pull`, `podman`, `crane`, CI pipelines work unchanged against it. Docker treats `localhost:<port>` registries as allowed over plain HTTP, so no TLS setup is needed on the host. Only the ARM/management layer and `az acr login` (Entra tokens) are ours to emulate.
+
+### 13.1 Container Registry (`Microsoft.ContainerRegistry/registries`)
+- **Backend:** one `registry:2` container per registry resource (named volume for layers, memory cap ~128 MB, stopped when idle like the others; start on demand). Registry delete API enabled (`REGISTRY_STORAGE_DELETE_ENABLED=true`).
+- **Resource shape:** `properties.loginServer = localhost:<port>` (real ACR is `<name>.azurecr.io`; optional later: map `<name>.azurecr.localhost` — `*.localhost` resolves to loopback in browsers/Docker, still plain HTTP), `adminUserEnabled`, `sku` (Basic/Standard/Premium: cosmetic). Admin user: `htpasswd` basic auth (registry `auth: htpasswd`) with generated username=name and two passwords (like ACR `listCredentials`, `regenerateCredential`). Anonymous pull optional toggle. When adminUser is off → no auth (simplest local default; decide).
+- **UI blades:** Repositories → tags (via `/v2/_catalog`, `/v2/<repo>/tags/list`, manifest digest/size/created/platform); delete tag/repo; Access keys (admin creds + copy `docker login` / `docker push` commands); **Upload image** (below); Overview with quick-start commands.
+- **Getting an image in ("the upload"):**
+  1. *Real push from the host:* `docker tag myapp localhost:PORT/myapp:v1 && docker push localhost:PORT/myapp:v1` (blade shows the exact commands).
+  2. *Upload an image archive in the UI* (`docker save` tar / OCI tar): portal runs `load` against the Docker engine, retags, pushes to the registry. Works regardless of OS paths; no `C:/images` folder needed.
+  3. *Import from a local image already in Docker* (dropdown of local images, like `az acr import`): retag + push.
+  4. *Build from a zip/Dockerfile* (ACR Tasks "quick build" equivalent): `docker build` then push. Nice-to-have, Phase 2b.
+- **Fallback, only if the owner still wants it:** a watch-folder import (`PORTAL_IMAGES_DIR`, e.g. `C:/images/<abc>.tar`) that auto-loads+pushes. Not needed for correctness; can be added in an hour. The portal must be given the folder as a bind mount when it runs in Docker (Windows path mapping caveat).
+
+### 13.2 App Service (container web apps) (`Microsoft.Web/sites`, kind `app,linux,container`)
+- **Reuses the existing `Microsoft.Web/sites` provider** (today = Functions). Kind selects behaviour: `functionapp` (current), `app,linux,container` (new). Keep one provider so ARM paths/SDK compatibility match real Azure.
+- **Runs the image from an ACR resource:** `siteConfig.linuxFxVersion = "DOCKER|<loginServer>/<repo>:<tag>"`, or a picker in the wizard/blade listing repositories of registries in the portal. Container gets `WEBSITES_PORT` (default 80; app listens on that), app settings as env vars (existing `configure`), RAM cap (default 512 MB; setting shown in the budget).
+- **Pulling from the local registry:** the portal itself pulls the image (it already has the Docker engine) with the registry's admin credentials, then creates the container from the local image — App Service containers never need to reach the registry themselves.
+- **Lifecycle:** auto-stop on idle and start on demand exactly like other services; "redeploy / restart" re-pulls the tag; optional "continuous deployment" = re-create container when a push to the linked tag is seen (registry notifications webhook → portal; verify) — Phase 2b.
+- **Not in v1:** Windows containers, built-in runtime stacks (Node/Python/.NET "code deploy" non-container), deployment slots, autoscale, custom domains/TLS, VNet integration, Easy Auth. Built-in runtime "code" web apps could reuse the Functions-style volume + a runtime image later (verify demand).
+- **Blades:** Overview (URL, state), Deployment center (pick registry/repo/tag, redeploy, history), Configuration (app settings, port, startup command), Log stream (container logs, SSE), Console (docker exec, later).
+
+### 13.3 Architecture / low-spec notes
+- ~+40 MB RAM when both are running (registry ~15–30, app depends on image); both start stopped and on demand. Registry image ~25 MB. Budget panel shows both.
+- **CPU architecture (Windows 11 ARM / Apple Silicon):** `registry:2` is native arm64. *User images are whatever the user built*: an amd64 image on an arm64 host runs under emulation (slow); an arm64 image on an amd64 host won't start. Plan: read the image's platform on import and show a warning/"runs emulated" badge; create the container with the matching `platform`; encourage multi-arch (`docker buildx build --platform linux/amd64,linux/arm64`).
+- **Ports/URLs:** each registry and app has a host port like the others; real-world hostnames (`<app>.azurewebsites.net`, `<reg>.azurecr.io`) are not resolvable locally — show `localhost:<port>` URLs; optionally offer a hosts/DNS helper later.
+- **Environment export/import:** registries export metadata + (optional) images as OCI tar (can be big → opt-in, off by default); apps export config + image reference. Import re-creates stopped.
+
+### 13.4 ARM / SDK / CLI compatibility (verify before promising)
+- ACR ARM: `registries` PUT/GET/list/delete, `listCredentials`, `regenerateCredential` — implementable in `arm.rs` like Storage/Key Vault; check with `tools/sdk-compat` (`@azure/arm-containerregistry`).
+- `az acr login` needs the registry to accept an Entra-token exchange (`/oauth2/exchange`) — **not supported** (verify); use `docker login -u <admin> -p <pwd> localhost:PORT` (admin user) instead. `az acr build` / ACR Tasks: not supported (use blade upload/build).
+- Web ARM: extend existing `Microsoft.Web/sites` shape with `siteConfig.linuxFxVersion`, `defaultHostName`, app settings (`config/appsettings/list` already partly there for Functions — verify).
+
+### 13.5 Proposed build order (≈ 3 small steps, each demoable)
+1. `Microsoft.ContainerRegistry/registries` provider (+ catalog/icon, create wizard, repositories blade, access keys, push-commands). Demo: real `docker push` then see it in the UI.
+2. Upload/import: image-archive upload, import-from-local-Docker; platform detection + emulation badge.
+3. App Service container app: wizard kind switch, registry/repo/tag picker, pull+run, port setting, logs, redeploy. Demo: push → create app → open URL.
+4. (2b) build-from-zip, redeploy-on-push, watch-folder import, `<name>.azurecr.localhost` naming.
+
+### 13.6 Open decisions for the owner
+1. Is "real registry + real `docker push`" acceptable instead of the pretend C:/images upload? (Recommended: yes; keep the watch-folder only as an optional convenience.)
+2. Registry auth: no-auth by default for simplicity, or admin-user (htpasswd) on by default like real ACR?
+3. App Service v1 = **container apps only** (Linux), with code-deploy runtimes later? (Recommended.)
+4. Should one shared registry exist by default ("portal registry") so apps can be created without making an ACR first?

@@ -5,7 +5,7 @@ import {
   Badge, Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, DialogTrigger, Field, Input,
   MessageBar, MessageBarBody, Spinner, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Text, tokens, Checkbox,
 } from '@fluentui/react-components'
-import { Copy, ExternalLink, Eye, EyeOff, Play, RefreshCw, Repeat, Square, Trash2 } from 'lucide-react'
+import { ChevronsLeft, ChevronsRight, Copy, ExternalLink, Eye, EyeOff, Play, RefreshCw, Repeat, Square, Trash2 } from 'lucide-react'
 import { apis, parseId, Resource } from '../api'
 import { notify, useProgress } from '../events'
 import { Card, Loading, StatusBadge, friendlyType } from '../ui'
@@ -18,6 +18,7 @@ export function ResourceBlade() {
   const { blade } = useSearch({ from: '/resource/$rg/$ns/$rtype/$name' })
   const id = `/subscriptions/${'00000000-0000-0000-0000-000000000001'}/resourceGroups/${rg}/providers/${ns}/${rtype}/${name}`
   const nav = useNavigate()
+  const [sideOpen, setSideOpen] = useState(() => localStorage.getItem('blade-nav-open') !== '0')
   const qc = useQueryClient()
   const q = useQuery({
     queryKey: ['resource', id.toLowerCase()], queryFn: () => apis.resource(id),
@@ -55,12 +56,15 @@ export function ResourceBlade() {
 
   return (
     <div style={{ display: 'flex', height: '100%' }}>
-      <aside style={{ width: 200, flexShrink: 0, borderRight: `1px solid ${tokens.colorNeutralStroke2}`, background: tokens.colorNeutralBackground1, padding: '12px 0' }}>
-        <div style={{ padding: '0 16px 12px' }}>
+      <aside style={{ width: sideOpen ? 200 : 44, overflow: 'hidden', flexShrink: 0, borderRight: `1px solid ${tokens.colorNeutralStroke2}`, background: tokens.colorNeutralBackground1, padding: '12px 0' }}>
+        <Button appearance="subtle" size="small" aria-label={sideOpen ? 'Collapse menu' : 'Expand menu'} title={sideOpen ? 'Collapse menu' : 'Expand menu'}
+          icon={sideOpen ? <ChevronsLeft /> : <ChevronsRight />} style={{ marginLeft: 6 }}
+          onClick={() => setSideOpen(o => { localStorage.setItem('blade-nav-open', o ? '0' : '1'); return !o })} />
+        {sideOpen && <div style={{ padding: '0 16px 12px' }}>
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><ServiceIcon type={r.type} size={28} /><Text weight="semibold">{r.name}</Text></div>
           <Text size={200} style={{ color: tokens.colorNeutralForeground3 }}>{friendlyType(r.type)}</Text>
-        </div>
-        {tabs.map(t => (
+        </div>}
+        {sideOpen && tabs.map(t => (
           <Link key={t.key} to="/resource/$rg/$ns/$rtype/$name" params={{ rg, ns, rtype, name }} search={{ blade: t.key }}
             style={{ display: 'block', padding: '8px 16px', textDecoration: 'none', color: 'inherit', fontWeight: t.key === active.key ? 600 : 400,
               background: t.key === active.key ? tokens.colorNeutralBackground1Selected : undefined }}>

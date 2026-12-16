@@ -23,6 +23,8 @@ export interface SchemaProp {
   title?: string
   description?: string
   enum?: string[]
+  /** options depend on another field's value, e.g. version by runtime */
+  enumBy?: { field: string; values: Record<string, string[]>; defaults?: Record<string, string> }
   default?: unknown
   secret?: boolean
 }

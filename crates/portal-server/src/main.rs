@@ -26,6 +26,7 @@ async fn main() {
     if let Err(e) = manager.reconcile().await {
         tracing::warn!("reconcile failed: {e}");
     }
+    manager.chaos_restore();
     let app = arm::router(manager).fallback(web::static_handler);
     let svc = ServiceBuilder::new().map_request(arm::normalize).service(app);
     let addr = std::env::var("PORTAL_ADDR").unwrap_or_else(|_| "127.0.0.1:8080".into());

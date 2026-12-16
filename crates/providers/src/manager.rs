@@ -22,10 +22,11 @@ pub struct Manager {
     events: broadcast::Sender<Event>,
     /// resource id -> (last portal activity, last seen network byte count)
     activity: std::sync::Mutex<HashMap<String, (std::time::Instant, u64)>>,
+    pub(crate) chaos: crate::chaos::Hub,
 }
 
 /// Where to probe for readiness: the provider's ready host port, mapped to the container that publishes it.
-fn ready_target(p: &dyn ServiceProvider, res: &Resource) -> Option<(String, u16)> {
+pub(crate) fn ready_target(p: &dyn ServiceProvider, res: &Resource) -> Option<(String, u16)> {
     let port = p.ready_port(res)?;
     if !crate::net::in_docker() {
         return Some(("127.0.0.1".into(), port));
@@ -46,6 +47,7 @@ impl Manager {
             providers: providers.into_iter().map(|p| (p.info().resource_type.to_lowercase(), p)).collect(),
             events,
             activity: Default::default(),
+            chaos: Default::default(),
         })
     }
 
@@ -225,10 +227,15 @@ impl Manager {
         let provider = self.provider(&res.rtype)?;
         let d = self.docker()?;
         d.ensure_network().await.map_err(docker_err)?;
-        let specs = provider.containers(&res);
-        for s in &specs {
+        let mut specs = provider.containers(&res);
+        for s in specs.iter_mut() {
             let rid = id.to_string();
-            d.ensure_image(&s.image, |m| self.emit("progress", &rid, json!({"message": m}))).await.map_err(docker_err)?;
+            let (platform, emulated) = d.resolve_platform(&s.image, s.platform.as_deref()).await.map_err(docker_err)?;
+            if emulated {
+                self.emit("progress", &rid, json!({"message": format!("{} has no native build for this machine; running {} under emulation (slower, more RAM)", s.image, platform.as_deref().unwrap_or(""))}));
+            }
+            s.platform = platform.clone();
+            d.ensure_image(&s.image, platform.as_deref(), |m| self.emit("progress", &rid, json!({"message": m}))).await.map_err(docker_err)?;
         }
         for s in &specs {
             for (v, _) in &s.volumes {
@@ -376,6 +383,7 @@ impl Manager {
                 }
             }
         }
+        self.chaos_forget(id);
         self.store.delete_resource(id)?;
         let op = self.store.start_operation(id, "delete")?;
         self.store.finish_operation(&op.id, true, "Deleted")?;

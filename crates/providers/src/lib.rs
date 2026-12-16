@@ -1,4 +1,5 @@
 //! Service providers: each one describes containers + connection info; `Manager` runs the lifecycle.
+pub mod chaos;
 pub mod manager;
 pub mod net;
 pub mod resp;

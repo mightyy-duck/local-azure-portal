@@ -24,6 +24,7 @@ pub fn router(m: S) -> Router {
         .route("/api/health", get(health))
         .route("/api/catalog", get(catalog))
         .route("/api/operations", get(operations))
+        .route("/api/traffic", get(traffic_list).put(traffic_set))
         .route("/api/operations/{id}", get(operation))
         .route("/api/events", get(events))
         // ARM discovery / auth surface used by az CLI, SDKs and Terraform
@@ -154,6 +155,13 @@ async fn health(State(m): State<S>) -> Json<Value> {
 }
 async fn catalog(State(m): State<S>) -> Json<Value> {
     Json(json!({"value": m.catalog()}))
+}
+async fn traffic_list(State(m): State<S>) -> ApiResult<Json<Value>> {
+    Ok(Json(json!({"value": m.chaos_list()?})))
+}
+async fn traffic_set(State(m): State<S>, Query(q): Query<HashMap<String, String>>, Json(p): Json<providers::chaos::Profile>) -> ApiResult<Json<Value>> {
+    let id = q.get("id").ok_or_else(|| Error::Invalid("missing ?id=".into()))?;
+    Ok(Json(m.chaos_set(id, p)?))
 }
 async fn operations(State(m): State<S>) -> ApiResult<Json<Value>> {
     Ok(Json(json!({"value": m.store.list_operations(100)?})))

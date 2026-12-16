@@ -9,6 +9,7 @@ services:
       PORTAL_IDLE_STOP_MINUTES: ${PORTAL_IDLE_STOP_MINUTES:-30}
     ports:
       - "127.0.0.1:8080:8080"   # bound to localhost only: the portal controls Docker
+      - "127.0.0.1:18100-18119:18100-18119"   # traffic shaper proxy ports
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - portal-data:/data

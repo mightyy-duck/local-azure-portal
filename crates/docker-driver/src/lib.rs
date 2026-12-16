@@ -102,13 +102,62 @@ impl DockerHost {
     }
 
     /// Pull an image if missing. `progress` receives status lines.
-    pub async fn ensure_image(&self, image: &str, progress: impl Fn(String)) -> Result<()> {
+    /// CPU architecture of the Docker engine in Docker's naming (`amd64`, `arm64`, ...).
+    pub async fn host_arch(&self) -> String {
+        let a = self.arch().await.unwrap_or_default().to_lowercase();
+        match a.as_str() {
+            "x86_64" | "amd64" => "amd64".into(),
+            "aarch64" | "arm64" => "arm64".into(),
+            "" => std::env::consts::ARCH.replace("x86_64", "amd64").replace("aarch64", "arm64"),
+            other => other.to_string(),
+        }
+    }
+
+    /// Decide which platform to run `image` on, so every service works on any host (Apple Silicon,
+    /// Windows/Linux ARM, Intel/AMD): native if the image offers the host architecture, otherwise
+    /// the other architecture under emulation (Docker Desktop: Rosetta/QEMU), otherwise a clear error.
+    /// `forced` (e.g. a service that must be amd64) wins. Returns `(platform, emulated)`;
+    /// `platform` is None when Docker's default (native) is right.
+    pub async fn resolve_platform(&self, image: &str, forced: Option<&str>) -> Result<(Option<String>, bool)> {
+        let image = &with_tag(image);
+        let host = self.host_arch().await;
+        let offered: Vec<String> = match self.docker.inspect_image(image, None::<bollard::query_parameters::InspectImageOptions>).await {
+            Ok(i) => vec![i.architecture.unwrap_or_default()],
+            Err(_) => match self.docker.inspect_registry_image(image, None).await {
+                Ok(d) => d.platforms.into_iter().filter(|p| p.os.as_deref().unwrap_or("linux") == "linux").filter_map(|p| p.architecture).collect(),
+                // offline / private registry / old engine: don't guess, let Docker decide (or use `forced`)
+                Err(_) => vec![],
+            },
+        };
+        if let Some(f) = forced {
+            return Ok((Some(f.to_string()), f.rsplit('/').next() != Some(host.as_str())));
+        }
+        if offered.is_empty() || offered.contains(&host) {
+            return Ok((None, false));
+        }
+        // emulation only works for amd64 images on arm64 hosts (and the reverse via binfmt, less common)
+        for alt in ["amd64", "arm64"] {
+            if offered.iter().any(|a| a == alt) {
+                return Ok((Some(format!("linux/{alt}")), true));
+            }
+        }
+        Err(DockerError::Docker(format!(
+            "image {image} is built for {} but this machine is {host}; no compatible variant exists",
+            offered.join(", ")
+        )))
+    }
+
+    pub async fn ensure_image(&self, image: &str, platform: Option<&str>, progress: impl Fn(String)) -> Result<()> {
         let image = &with_tag(image);
         if self.image_present(image).await {
             return Ok(());
         }
         progress(format!("Pulling image {image}"));
-        let opts = CreateImageOptionsBuilder::new().from_image(image).build();
+        let mut ob = CreateImageOptionsBuilder::new().from_image(image);
+        if let Some(p) = platform {
+            ob = ob.platform(p); // e.g. linux/amd64 images on Apple Silicon (run emulated)
+        }
+        let opts = ob.build();
         let mut s = self.docker.create_image(Some(opts), None, None);
         while let Some(item) = s.next().await {
             let info = item?;

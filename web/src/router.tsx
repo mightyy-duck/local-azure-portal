@@ -22,6 +22,7 @@ const resource = createRoute({
   component: lazyRouteComponent(() => import('./pages/ResourceBlade'), 'ResourceBlade'),
 })
 
-const tree = root.addChildren([home, create, wizard, resources, groups, groupPage, service, activity, environment, resource])
+const traffic = createRoute({ getParentRoute: () => root, path: '/traffic', component: lazyRouteComponent(() => import('./pages/Traffic'), 'Traffic') })
+const tree = root.addChildren([traffic, home, create, wizard, resources, groups, groupPage, service, activity, environment, resource])
 export const router = createRouter({ routeTree: tree, defaultPreload: 'intent' })
 declare module '@tanstack/react-router' { interface Register { router: typeof router } }

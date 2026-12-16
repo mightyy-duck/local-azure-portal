@@ -23,6 +23,13 @@ const RUNTIMES: &[(&str, &str, &[&str], &str, i64)] = &[
     ("powershell", "7.4", &["7.4", "7.2"], "4-powershell{v}", 768),
 ];
 
+fn runtime_versions() -> Value {
+    RUNTIMES.iter().map(|r| (r.0.to_string(), json!(r.2))).collect::<serde_json::Map<_, _>>().into()
+}
+fn runtime_defaults() -> Value {
+    RUNTIMES.iter().map(|r| (r.0.to_string(), json!(r.1))).collect::<serde_json::Map<_, _>>().into()
+}
+
 fn runtime(res: &Resource) -> Result<&'static (&'static str, &'static str, &'static [&'static str], &'static str, i64)> {
     let rt = res.prop_str("runtime").unwrap_or("node");
     RUNTIMES.iter().find(|r| r.0 == rt).ok_or_else(|| Error::Invalid(format!("unsupported runtime '{rt}'")))
@@ -102,7 +109,8 @@ impl ServiceProvider for FunctionApp {
             est_ram_mb: 512,
             schema: json!({"type":"object","properties":{
                 "runtime":{"type":"string","title":"Runtime stack","enum":["node","python","dotnet-isolated","java","powershell"],"default":"node"},
-                "runtimeVersion":{"type":"string","title":"Runtime version (blank = default: node 20, python 3.11, dotnet 8.0, java 17, powershell 7.4)"}
+                "runtimeVersion":{"type":"string","title":"Runtime version","description":"Choices depend on the runtime stack.",
+                    "enumBy":{"field":"runtime","values":runtime_versions(),"defaults":runtime_defaults()}}
             }}),
             eula: None,
         }
