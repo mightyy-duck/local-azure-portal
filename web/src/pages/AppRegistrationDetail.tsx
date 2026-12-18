@@ -9,6 +9,7 @@ import { api } from '../api'
 import { notify } from '../events'
 import { Card, Loading } from '../ui'
 import { addService } from '../recents'
+import { MenuIcon } from '../menuIcons'
 import { ServiceIcon } from '../icons'
 import { AUDIENCE, fmtDate, listApps, nowSec, putApp, type AppReg, type Info, type User } from './entra'
 import { EndpointsDialog } from './AppRegistrations'
@@ -242,7 +243,7 @@ export function AppRegistrationDetail() {
   const save = (b: Record<string, unknown>) => saveM.mutate(b)
   const groups = [...new Set(MENU.map(m => m.group).filter(Boolean))] as string[]
   const item = (m: (typeof MENU)[number], indent = false) => (
-    <Link key={m.key} onClick={() => go(m.key)} style={{ display: 'block', padding: `7px ${indent ? 28 : 16}px`, textDecoration: 'none', color: 'inherit', fontWeight: m.key === cur.key ? 600 : 400, background: m.key === cur.key ? tokens.colorNeutralBackground1Selected : undefined }}>{m.title}</Link>
+    <Link key={m.key} onClick={() => go(m.key)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: `7px ${indent ? 28 : 16}px`, textDecoration: 'none', color: 'inherit', fontWeight: m.key === cur.key ? 600 : 400, background: m.key === cur.key ? tokens.colorNeutralBackground1Selected : undefined }}><MenuIcon k={m.key} />{m.title}</Link>
   )
   return (
     <div style={{ display: 'flex', height: '100%' }}>

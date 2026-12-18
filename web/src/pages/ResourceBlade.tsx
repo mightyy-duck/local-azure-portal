@@ -12,6 +12,7 @@ import { Card, Loading, StatusBadge, friendlyType } from '../ui'
 import { providerBlades } from '../blades/registry'
 import { addResource } from '../recents'
 import { ServiceIcon } from '../icons'
+import { MenuIcon } from '../menuIcons'
 import { TagsEditor } from './TagsEditor'
 
 export function ResourceBlade() {
@@ -70,11 +71,11 @@ export function ResourceBlade() {
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><ServiceIcon type={r.type} size={28} /><Text weight="semibold">{r.name}</Text></div>
           <Text size={200} style={{ color: tokens.colorNeutralForeground3 }}>{friendlyType(r.type)}</Text>
         </div>}
-        {sideOpen && tabs.map(t => (
+        {tabs.map(t => (
           <Link key={t.key} to="/resource/$rg/$ns/$rtype/$name" params={{ rg, ns, rtype, name }} search={{ blade: t.key }}
-            style={{ display: 'block', padding: '8px 16px', textDecoration: 'none', color: 'inherit', fontWeight: t.key === active.key ? 600 : 400,
+            title={t.title} aria-label={t.title} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: sideOpen ? '8px 16px' : '8px 14px', textDecoration: 'none', color: 'inherit', fontWeight: t.key === active.key ? 600 : 400,
               background: t.key === active.key ? tokens.colorNeutralBackground1Selected : undefined }}>
-            {t.title}
+            <MenuIcon k={t.key} />{sideOpen && t.title}
           </Link>
         ))}
       </aside>
