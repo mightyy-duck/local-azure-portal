@@ -35,10 +35,12 @@ export const providerBlades: Record<string, BladeDef[]> = {
     { key: 'repos', title: 'Repositories', component: lazy(() => import('./RegistryRepos')) },
   ],
   'microsoft.web/sites': [
-    { key: 'deployment', title: 'Deployment center', component: lazy(() => import('./WebAppDeploy')), when: isWeb },
+    { key: 'deployment', title: 'Deployment Center', component: lazy(() => import('./WebAppDeploy')), when: isWeb },
     { key: 'auth', title: 'Authentication', component: lazy(() => import('./WebAppAuth')), when: isWeb },
+    { key: 'envvars', title: 'Environment variables', component: lazy(() => import('./WebAppEnv')), when: isWeb },
+    { key: 'logstream', title: 'Log stream', component: lazy(() => import('./WebAppLogStream')), when: isWeb },
     { key: 'functions', title: 'Functions', component: lazy(() => import('./FunctionsList')), when: (r) => !isWeb(r) },
     { key: 'code', title: 'Code & deploy', component: lazy(() => import('./FunctionsCode')), when: (r) => !isWeb(r) },
-    { key: 'config', title: 'Configuration', component: lazy(() => import('./FunctionsConfig')) },
+    { key: 'config', title: 'Configuration', component: lazy(() => import('./FunctionsConfig')), when: (r) => !isWeb(r) },
   ],
 }

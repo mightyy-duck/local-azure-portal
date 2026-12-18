@@ -3,9 +3,9 @@ import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   Badge, Button, Dialog, DialogActions, DialogBody, DialogContent, DialogSurface, DialogTitle, DialogTrigger, Field, Input,
-  MessageBar, MessageBarBody, Spinner, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Text, tokens, Checkbox,
+  MessageBar, MessageBarBody, Spinner, Tab, TabList, Table, TableBody, TableCell, TableHeader, TableHeaderCell, TableRow, Text, tokens, Checkbox,
 } from '@fluentui/react-components'
-import { ChevronsLeft, ChevronsRight, Copy, ExternalLink, Eye, EyeOff, Play, RefreshCw, Repeat, Square, Trash2 } from 'lucide-react'
+import { ChevronDown, ChevronRight, ChevronsLeft, ChevronsRight, Copy, ExternalLink, Eye, EyeOff, Play, RefreshCw, Repeat, Square, Trash2 } from 'lucide-react'
 import { apis, parseId, Resource } from '../api'
 import { notify, useProgress } from '../events'
 import { Card, Loading, StatusBadge, friendlyType } from '../ui'
@@ -14,6 +14,7 @@ import { addResource } from '../recents'
 import { ServiceIcon } from '../icons'
 import { MenuIcon } from '../menuIcons'
 import { TagsEditor } from './TagsEditor'
+import { WEB_COLLAPSED, WEB_MENU } from '../blades/webapp'
 
 export function ResourceBlade() {
   const { rg, ns, rtype, name } = useParams({ from: '/resource/$rg/$ns/$rtype/$name' })
@@ -28,6 +29,7 @@ export function ResourceBlade() {
     retry: false,
   })
   useEffect(() => { if (q.data) addResource({ id: q.data.id, name: q.data.name, type: q.data.type }) }, [q.data?.id]) // eslint-disable-line react-hooks/exhaustive-deps
+  const [closed, setClosed] = useState<Record<string, boolean>>(() => Object.fromEntries(WEB_COLLAPSED.map(g => [g, true])))
   const [confirm, setConfirm] = useState(false)
   const [deleteData, setDeleteData] = useState(true)
   const act = useMutation({
@@ -47,7 +49,9 @@ export function ResourceBlade() {
   const state = r.properties.provisioningState
   const busy = state === 'Creating' || state === 'Deleting'
   const extra = (providerBlades[r.type.toLowerCase()] ?? []).filter(b => !b.when || b.when(r))
-  const tabs = [
+  const isWeb = r.type.toLowerCase() === 'microsoft.web/sites' && r.properties.kind === 'webapp'
+  const implemented = new Set(['overview', 'activity', 'logs', ...extra.map(b => b.key)])
+  let tabs: { key: string; title: string; group?: string }[] = [
     { key: 'overview', title: 'Overview' },
     { key: 'connection', title: 'Connection' },
     ...extra.map(b => ({ key: b.key, title: b.title })),
@@ -58,12 +62,14 @@ export function ResourceBlade() {
   const ORDER: Record<string, string[]> = { 'microsoft.containerregistry/registries': ['overview', 'activity', 'iam', 'quickstart', 'repos', 'connection', 'logs'] }
   const order = ORDER[r.type.toLowerCase()]
   if (order) tabs.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
+  // App Service web apps get the real Web App menu; pages that are not simulated explain that
+  if (isWeb) tabs = WEB_MENU
   const active = tabs.find(t => t.key === blade) ?? tabs[0]
   const ExtraBlade = extra.find(b => b.key === active.key)?.component
 
   return (
     <div style={{ display: 'flex', height: '100%' }}>
-      <aside style={{ width: sideOpen ? 200 : 44, overflow: 'hidden', flexShrink: 0, borderRight: `1px solid ${tokens.colorNeutralStroke2}`, background: tokens.colorNeutralBackground1, padding: '12px 0' }}>
+      <aside style={{ width: sideOpen ? 230 : 44, overflow: 'hidden', flexShrink: 0, borderRight: `1px solid ${tokens.colorNeutralStroke2}`, background: tokens.colorNeutralBackground1, padding: '12px 0' }}>
         <Button appearance="subtle" size="small" aria-label={sideOpen ? 'Collapse menu' : 'Expand menu'} title={sideOpen ? 'Collapse menu' : 'Expand menu'}
           icon={sideOpen ? <ChevronsLeft /> : <ChevronsRight />} style={{ marginLeft: 6 }}
           onClick={() => setSideOpen(o => { localStorage.setItem('blade-nav-open', o ? '0' : '1'); return !o })} />
@@ -71,18 +77,33 @@ export function ResourceBlade() {
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><ServiceIcon type={r.type} kind={(r.properties.kind as string) ?? 'functionapp'} size={28} /><Text weight="semibold">{r.name}</Text></div>
           <Text size={200} style={{ color: tokens.colorNeutralForeground3 }}>{friendlyType(r.type)}</Text>
         </div>}
-        {tabs.map(t => (
-          <Link key={t.key} to="/resource/$rg/$ns/$rtype/$name" params={{ rg, ns, rtype, name }} search={{ blade: t.key }}
-            title={t.title} aria-label={t.title} className={`side-item${t.key === active.key ? ' active' : ''}`} style={sideOpen ? undefined : { padding: '8px 14px' }}>
-            <MenuIcon k={t.key} />{sideOpen && t.title}
-          </Link>
-        ))}
+        {tabs.map((t, i) => {
+          const header = sideOpen && t.group && t.group !== tabs[i - 1]?.group
+          const hidden = !!t.group && closed[t.group] && t.key !== active.key
+          return (
+            <Fragment key={t.key}>
+              {header && (
+                <div className="side-group" role="button" tabIndex={0} onClick={() => setClosed(c => ({ ...c, [t.group!]: !c[t.group!] }))}
+                  onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && setClosed(c => ({ ...c, [t.group!]: !c[t.group!] }))}>
+                  {closed[t.group!] ? <ChevronRight size={14} /> : <ChevronDown size={14} />}{t.group}
+                </div>
+              )}
+              {!hidden && (
+                <Link to="/resource/$rg/$ns/$rtype/$name" params={{ rg, ns, rtype, name }} search={{ blade: t.key }}
+                  title={t.title} aria-label={t.title} className={`side-item${t.key === active.key ? ' active' : ''}${t.group && sideOpen ? ' indent' : ''}`} style={sideOpen ? undefined : { padding: '8px 14px' }}>
+                  <MenuIcon k={t.key} />{sideOpen && t.title}
+                </Link>
+              )}
+            </Fragment>
+          )
+        })}
       </aside>
       <section style={{ flex: 1, minWidth: 0, overflow: 'auto' }}>
         <div style={{ padding: '8px 16px 0', background: tokens.colorNeutralBackground1, fontSize: 12 }}>
           <Link to="/groups">Resource groups</Link> › <Link to="/group/$rg" params={{ rg }}>{rg}</Link> › <b>{r.name}</b>
         </div>
         <div style={{ display: 'flex', gap: 8, padding: '8px 16px', background: tokens.colorNeutralBackground1, borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, flexWrap: 'wrap' }}>
+          {isWeb && <Button appearance="subtle" icon={<ExternalLink />} disabled={busy || r.properties.powerState !== 'Running'} onClick={() => window.open(`http://${r.properties.defaultHostName}`, '_blank')}>Browse</Button>}
           <Button appearance="subtle" icon={<Play />} disabled={busy || act.isPending || r.properties.powerState === 'Running'} onClick={() => act.mutate('start')}>Start</Button>
           <Button appearance="subtle" icon={<Square />} disabled={busy || act.isPending || r.properties.powerState !== 'Running'} onClick={() => act.mutate('stop')}>Stop</Button>
           <Button appearance="subtle" icon={<Repeat />} disabled={busy || act.isPending} onClick={() => act.mutate('restart')}>Restart</Button>
@@ -92,10 +113,13 @@ export function ResourceBlade() {
         </div>
         <div style={{ padding: 24, display: 'grid', gap: 16 }}>
           {state === 'Failed' && <MessageBar intent="error"><MessageBarBody>Provisioning failed: {r.properties.error}</MessageBarBody></MessageBar>}
-          {active.key === 'overview' && <Overview r={r} />}
+          {active.key === 'overview' && <Overview r={r} isWeb={isWeb} />}
           {active.key === 'connection' && <ConnectionBlade r={r} disabled={busy || state === 'Failed'} />}
           {active.key === 'logs' && <LogsBlade r={r} disabled={busy} />}
           {active.key === 'activity' && <ResourceActivity r={r} />}
+          {isWeb && !implemented.has(active.key) && (
+            <><Text size={700} weight="semibold">{r.name} | {active.title}</Text><MessageBar><MessageBarBody>{active.title} is not simulated locally. The app runs as one container; change the image, port and startup command under Deployment Center, and environment variables under Environment variables.</MessageBarBody></MessageBar></>
+          )}
           {ExtraBlade && <Suspense fallback={<Loading />}><ExtraBlade resource={r} /></Suspense>}
         </div>
       </section>
@@ -129,7 +153,7 @@ function CopyValue({ value, label }: { value: string; label: string }) {
 const isCopyable = (k: string, v: string) => !/^note$/i.test(k) && v.length > 0
 const link = (v: string) => /^https?:\/\//.test(v)
 
-function Overview({ r }: { r: Resource }) {
+function Overview({ r, isWeb }: { r: Resource; isWeb: boolean }) {
   const p = parseId(r.id)
   const progress = useProgress(r.id)
   const ready = r.properties.provisioningState === 'Succeeded'
@@ -165,6 +189,7 @@ function Overview({ r }: { r: Resource }) {
   ]
   const endpoints = Object.entries(conn.data?.endpoints ?? {}).filter(([k, v]) => isCopyable(k, v))
   const ports = Object.entries((pr.ports ?? {}) as Record<string, number>)
+  if (isWeb) return <WebOverview r={r} tags={<TagsEditor tags={r.tags} saving={saveTags.isPending} onSave={t => saveTags.mutate(t)} />} progress={progress} />
   return (
     <>
       {pr.provisioningState === 'Creating' && (
@@ -282,5 +307,67 @@ function LogsBlade({ r, disabled }: { r: Resource; disabled: boolean }) {
       {error && <MessageBar intent="error"><MessageBarBody>{(error as Error).message}</MessageBarBody></MessageBar>}
       <pre style={{ margin: '8px 0 0', maxHeight: '60vh', overflow: 'auto', fontSize: 12 }}>{data ?? ''}</pre>
     </Card>
+  )
+}
+
+/** Web App Overview like the real portal: two columns of "label : value", then the Properties tabs. */
+function WebOverview({ r, tags, progress }: { r: Resource; tags: React.ReactNode; progress: string }) {
+  const p = parseId(r.id)
+  const pr = r.properties
+  const [tab, setTab] = useState('properties')
+  const host = String(pr.defaultHostName ?? '')
+  const running = pr.powerState === 'Running'
+  const Row = ({ k, children }: { k: string; children: React.ReactNode }) => (
+    <><Text style={{ color: tokens.colorNeutralForeground3 }}>{k}</Text><div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{children}</div></>
+  )
+  const grid = { display: 'grid', gridTemplateColumns: 'minmax(110px, 160px) minmax(0, 1fr)', columnGap: 12, rowGap: 10, alignContent: 'start' } as const
+  return (
+    <>
+      {pr.provisioningState === 'Creating' && (
+        <MessageBar intent="info"><MessageBarBody><Spinner size="tiny" style={{ display: 'inline-flex', marginRight: 8 }} />Deployment in progress… {progress}</MessageBarBody></MessageBar>
+      )}
+      {pr.provisioningState === 'Failed' && <MessageBar intent="error"><MessageBarBody>The container could not be started: {String(pr.error ?? 'see Log stream')}</MessageBarBody></MessageBar>}
+      <Text weight="semibold" size={400}>Essentials</Text>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(380px, 1fr))', columnGap: 48, rowGap: 10, borderBottom: `1px solid ${tokens.colorNeutralStroke2}`, paddingBottom: 14 }}>
+        <div style={grid}>
+          <Row k="Resource group"><Link to="/group/$rg" params={{ rg: p.rg }}>{p.rg}</Link></Row>
+          <Row k="Status"><StatusBadge r={r} /></Row>
+          <Row k="Location">{r.location}</Row>
+          <Row k="Subscription">Local subscription</Row>
+          <Row k="Subscription ID"><CopyValue value={r.id.split('/')[2]} label="Subscription ID" /></Row>
+          <Row k="Tags">{tags}</Row>
+        </div>
+        <div style={grid}>
+          <Row k="Default domain">{host ? <a href={`http://${host}`} target="_blank" rel="noreferrer">{host}</a> : '—'}</Row>
+          <Row k="App Service Plan">Local (one container)</Row>
+          <Row k="Operating System">Linux</Row>
+          <Row k="Health Check"><span style={{ color: tokens.colorBrandForegroundLink }}>Not Configured</span></Row>
+        </div>
+      </div>
+      <TabList selectedValue={tab} onTabSelect={(_, d) => setTab(String(d.value))}>
+        <Tab value="properties">Properties</Tab><Tab value="monitoring">Monitoring</Tab><Tab value="logs">Logs (preview)</Tab>
+        <Tab value="capabilities">Capabilities</Tab><Tab value="notifications">Notifications (0)</Tab><Tab value="recommendations">Recommendations</Tab>
+      </TabList>
+      {tab !== 'properties' ? (
+        <MessageBar><MessageBarBody>{tab === 'logs' ? 'Open Log stream in the menu to see the container output.' : 'Not simulated locally.'}</MessageBarBody></MessageBar>
+      ) : (
+        <div style={{ display: 'grid', gap: 18 }}>
+          <div>
+            <Text weight="semibold" size={400} block style={{ marginBottom: 8 }}>Web app</Text>
+            <div style={grid}>
+              <Row k="Name">{r.name}</Row>
+              <Row k="Publishing model">Container</Row>
+              <Row k="Container Image"><span style={{ fontFamily: 'ui-monospace, Consolas, monospace' }}>{String(pr.image ?? '')}</span></Row>
+              <Row k="App port">{String(pr.appPort ?? '')}</Row>
+              <Row k="Runtime status">{pr.provisioningState === 'Failed' ? <b style={{ color: tokens.colorPaletteRedForeground1 }}>Failed</b> : running ? <b style={{ color: tokens.colorPaletteGreenForeground1 }}>Healthy</b> : <b>{String(pr.powerState ?? 'Unknown')}</b>}</Row>
+            </div>
+          </div>
+          <div>
+            <Text weight="semibold" size={400} block style={{ marginBottom: 8 }}>Domains</Text>
+            <div style={grid}><Row k="Default domain">{host ? <a href={`http://${host}`} target="_blank" rel="noreferrer">{host}</a> : '—'}</Row></div>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
