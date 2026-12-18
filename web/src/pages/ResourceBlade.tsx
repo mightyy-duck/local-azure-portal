@@ -51,6 +51,10 @@ export function ResourceBlade() {
     { key: 'activity', title: 'Activity log' },
     { key: 'logs', title: 'Logs' },
   ]
+  // Container registries follow the real portal's menu order
+  const ORDER: Record<string, string[]> = { 'microsoft.containerregistry/registries': ['overview', 'activity', 'iam', 'quickstart', 'repos', 'connection', 'logs'] }
+  const order = ORDER[r.type.toLowerCase()]
+  if (order) tabs.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key))
   const active = tabs.find(t => t.key === blade) ?? tabs[0]
   const ExtraBlade = extra.find(b => b.key === active.key)?.component
 
@@ -137,7 +141,16 @@ function Overview({ r }: { r: Resource }) {
     onSuccess: () => { notify('success', 'Tags saved'); qc.invalidateQueries({ queryKey: ['resource', r.id.toLowerCase()] }); qc.invalidateQueries({ queryKey: ['resources'] }) },
     onError: (e: Error) => notify('error', 'Could not save tags', e.message),
   })
+  const isRegistry = r.type.toLowerCase() === 'microsoft.containerregistry/registries'
   const essentials: [string, React.ReactNode][] = [
+    ...(isRegistry ? [
+      ['Login server', <CopyValue key="ls" value={String(pr.loginServer ?? '')} label="Login server" />] as [string, React.ReactNode],
+      ['Creation date', pr.creationDate ? new Date(String(pr.creationDate)).toLocaleString() : '—'] as [string, React.ReactNode],
+      ['Pricing plan', String(pr.sku?.name ?? 'Basic')] as [string, React.ReactNode],
+      ['Provisioning state', String(pr.provisioningState ?? '')] as [string, React.ReactNode],
+      ['Soft delete (Preview)', 'Disabled'] as [string, React.ReactNode],
+      ['Domain name label scope', 'Unsecure'] as [string, React.ReactNode],
+    ] : []),
     ['Resource group', <Link key="rg" to="/group/$rg" params={{ rg: p.rg }}>{p.rg}</Link>],
     ['Status', <StatusBadge key="s" r={r} />],
     ['Location', r.location],
@@ -160,8 +173,8 @@ function Overview({ r }: { r: Resource }) {
       )}
       <Card>
         <Text weight="semibold" size={400} block style={{ marginBottom: 8 }}>Essentials</Text>
-        <div style={{ display: 'grid', gridTemplateColumns: '180px 1fr', rowGap: 6 }}>
-          {essentials.map(([k, v]) => <Fragment key={k}><Text style={{ color: tokens.colorNeutralForeground3 }}>{k}</Text><div style={{ minWidth: 0 }}>{v}</div></Fragment>)}
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', columnGap: 48, rowGap: 14 }}>
+          {essentials.map(([k, v]) => <div key={k} style={{ minWidth: 0 }}><Text block style={{ color: tokens.colorNeutralForeground3 }}>{k}</Text><div style={{ minWidth: 0 }}>{v}</div></div>)}
         </div>
       </Card>
       {endpoints.length > 0 && (

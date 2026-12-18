@@ -44,6 +44,10 @@ async fn registry_push_and_browse() {
         assert_eq!(code, 200, "{m}");
         assert!(m["digest"].as_str().unwrap().starts_with("sha256:") && m["sizeBytes"].as_i64().unwrap() > 0, "{m}");
         assert!(m["platform"]["architecture"].is_string(), "{m}");
+        let (code, _, r) = a.call("GET", &format!("{url}/data/repository?name=team/app"), None).await;
+        assert_eq!(code, 200, "{r}");
+        assert_eq!((r["tagCount"].as_i64(), r["manifestCount"].as_i64()), (Some(1), Some(1)), "{r}");
+        assert!(r["lastUpdated"].is_string() && r["tags"][0]["digest"].as_str().unwrap().starts_with("sha256:"), "{r}");
         let (code, _, _) = a.call("DELETE", &format!("{url}/data/tag?repo=team/app&tag=v1"), None).await;
         assert_eq!(code, 200);
         let (_, _, v) = a.call("GET", &format!("{url}/data/repositories"), None).await;

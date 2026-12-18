@@ -30,6 +30,8 @@ export const providerBlades: Record<string, BladeDef[]> = {
     { key: 'sas', title: 'Shared access signature', component: lazy(() => import('./StorageSas')) },
   ],
   'microsoft.containerregistry/registries': [
+    { key: 'iam', title: 'Access control (IAM)', component: lazy(() => import('./RegistryIam')) },
+    { key: 'quickstart', title: 'Quick start', component: lazy(() => import('./RegistryQuickStart')) },
     { key: 'repos', title: 'Repositories', component: lazy(() => import('./RegistryRepos')) },
   ],
   'microsoft.web/sites': [
