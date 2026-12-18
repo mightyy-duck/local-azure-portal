@@ -19,14 +19,14 @@ export default function RegistryRepos({ resource: r }: { resource: Resource }) {
   })
   const list = (repos.data?.repositories ?? []).filter((x) => x.tags.length > 0)
   return (
-    <div style={{ display: 'grid', gap: 12, maxWidth: 820 }}>
-      <Card style={{ display: 'grid', gap: 6 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, maxWidth: 820 }}>
+      <Card style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 6 }}>
         <Text weight="semibold" size={400}>Push an image</Text>
         <code>docker tag myapp:latest {login}/myapp:v1</code>
         <code>docker push {login}/myapp:v1</code>
         <Text size={200}>Login server <b>{login}</b>. No sign-in is needed locally (full access); access control comes later. Works offline once the registry image is pulled.</Text>
       </Card>
-      <Card style={{ display: 'grid', gap: 8 }}>
+      <Card style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
         <div style={{ display: 'flex', justifyContent: 'space-between' }}>
           <Text weight="semibold" size={400}>Repositories</Text>
           <Button icon={<RefreshCw />} onClick={() => repos.refetch()}>Refresh</Button>
@@ -34,7 +34,7 @@ export default function RegistryRepos({ resource: r }: { resource: Resource }) {
         {repos.isError && <MessageBar intent="error"><MessageBarBody>{(repos.error as Error).message}</MessageBarBody></MessageBar>}
         {!repos.isLoading && list.length === 0 && <Text>No images yet. Push one with the commands above.</Text>}
         {list.map((repo) => (
-          <div key={repo.name} style={{ display: 'grid', gap: 4 }}>
+          <div key={repo.name} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 4 }}>
             <b>{repo.name}</b>
             {repo.tags.map((t) => (
               <div key={t} style={{ display: 'flex', gap: 8, alignItems: 'center', paddingLeft: 12 }}>

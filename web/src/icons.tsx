@@ -13,6 +13,7 @@ const FILES: Record<string, string> = {
   'microsoft.dbforpostgresql/flexibleservers': 'azure-database-postgresql-server',
   'microsoft.dbformysql/flexibleservers': 'azure-database-mysql-server',
   'microsoft.containerregistry/registries': 'container-registries',
+  'app-registrations': 'app-registrations',
   'resourcegroup': 'resource-groups',
   'subscription': 'subscriptions',
 }

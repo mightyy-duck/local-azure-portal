@@ -26,11 +26,11 @@ export default function WebAppAuth({ resource: r }: { resource: Resource }) {
   })
   const port = (r.properties.ports as { main?: number } | undefined)?.main
   return (
-    <Card style={{ display: 'grid', gap: 10, maxWidth: 760 }}>
+    <Card style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10, maxWidth: 760 }}>
       <Text weight="semibold" size={400}>Authentication (Easy Auth)</Text>
       <MessageBar><MessageBarBody>
         The portal puts an authentication proxy in front of the app and signs users in with the simulated Entra ID (see App registrations).
-        The app receives <code>X-MS-CLIENT-PRINCIPAL*</code> and <code>X-MS-TOKEN-AAD-*</code> headers; <code>/.auth/me</code>, <code>/.auth/login/aad</code>
+        The app receives <code>X-MS-CLIENT-PRINCIPAL*</code> and <code>X-MS-TOKEN-AAD-*</code> headers; <code>/.auth/me</code>, <code>/.auth/login/aad</code>{' '}
         and <code>/.auth/logout</code> work like App Service. The callback URL <code>http://localhost:{port}/.auth/login/aad/callback</code> is added to the registration automatically.
       </MessageBarBody></MessageBar>
       <Switch checked={enabled} onChange={(_, d) => setEnabled(d.checked)} label="Enable App Service authentication" />

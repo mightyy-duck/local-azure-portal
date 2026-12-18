@@ -38,7 +38,7 @@ function AppCard({ app, users }: { app: AppReg; users: User[] }) {
     onSuccess: refresh,
   })
   return (
-    <Card style={{ display: 'grid', gap: 8 }}>
+    <Card style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
         <Text weight="semibold" size={400}>{app.displayName}</Text>
         <Button icon={<Trash2 />} onClick={() => del.mutate()}>Delete</Button>
@@ -83,13 +83,13 @@ export function AppRegistrations() {
   })
   if (apps.isLoading) return <Loading />
   return (
-    <div style={{ display: 'grid', gap: 12, maxWidth: 900 }}>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 12, maxWidth: 900 }}>
       <PageHeader title="App registrations" subtitle="Simulated Microsoft Entra ID for local development" />
       <MessageBar><MessageBarBody>
         Local identity provider: tokens and claims look like Entra v2.0 but nothing here is secure. Authority: <span style={code}>{info.data?.authority}</span>.
         Discovery: <span style={code}>{info.data?.openidConfiguration}</span>. Sign in with one of the local users: {(users.data ?? []).map(u => u.upn).join(', ')}.
       </MessageBarBody></MessageBar>
-      <Card style={{ display: 'grid', gap: 8 }}>
+      <Card style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 8 }}>
         <Text weight="semibold" size={400}>New registration</Text>
         <Field label="Name"><Input value={name} onChange={(_, d) => setName(d.value)} /></Field>
         <Field label="Redirect URI (optional, e.g. http://localhost:3000/callback)"><Input value={uri} onChange={(_, d) => setUri(d.value)} /></Field>

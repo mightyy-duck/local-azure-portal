@@ -58,6 +58,11 @@ fn safe_rel(p: &str) -> Result<String> {
     Ok(p.to_string())
 }
 
+/// A port given as a JSON number or a numeric string (the create wizard sends strings).
+fn port_value(v: Option<&Value>) -> Option<u64> {
+    v.and_then(|v| v.as_u64().or_else(|| v.as_str().and_then(|s| s.trim().parse().ok())))
+}
+
 fn is_webapp(res: &Resource) -> bool {
     res.prop_str("kind") == Some("webapp")
 }
@@ -135,7 +140,11 @@ impl ServiceProvider for FunctionApp {
             if image.is_empty() || image.contains(char::is_whitespace) {
                 return Err(Error::Invalid("a web app needs a container image (e.g. localhost:5000/myapp:v1)".into()));
             }
-            let port = req.get("port").and_then(|v| v.as_u64()).unwrap_or(80);
+            let port = match req.get("port") {
+                None | Some(Value::Null) => 80,
+                Some(v) if v.as_str() == Some("") => 80,
+                v => port_value(v).ok_or_else(|| Error::Invalid("port must be a number".into()))?,
+            };
             if port == 0 || port > 65535 {
                 return Err(Error::Invalid("port must be 1-65535".into()));
             }
@@ -178,7 +187,7 @@ impl ServiceProvider for FunctionApp {
                 res.set_prop("image", json!(i));
                 res.set_prop("linuxFxVersion", json!(format!("DOCKER|{i}")));
             }
-            if let Some(p) = req.get("port").and_then(|v| v.as_u64()).filter(|p| *p > 0 && *p <= 65535) {
+            if let Some(p) = port_value(req.get("port")).filter(|p| *p > 0 && *p <= 65535) {
                 res.set_prop("appPort", json!(p));
             }
             if let Some(a) = req.get("authSettings") {

@@ -5,7 +5,7 @@ import {
   Badge, Button, Input, makeStyles, mergeClasses, MessageBar, MessageBarBody, Popover, PopoverSurface, PopoverTrigger,
   Text, tokens, Tooltip,
 } from '@fluentui/react-components'
-import { Bell, Gauge, History, ShieldCheck, House, List, Menu, Moon, Plus, RefreshCcw, Search, Sun, X } from 'lucide-react'
+import { Bell, Gauge, History, House, List, Menu, Moon, Plus, RefreshCcw, Search, Sun, X } from 'lucide-react'
 import { apis } from './api'
 import { clearNotices, markAllRead, useNotices } from './events'
 import { toggleTheme, useTheme } from './theme'
@@ -43,7 +43,7 @@ const NAV = [
   { to: '/resources', label: 'All resources', icon: <List /> },
   { to: '/groups', label: 'Resource groups', icon: <ServiceIcon type="resourcegroup" size={24} /> },
   { to: '/activity', label: 'Activity log', icon: <History /> },
-  { to: '/app-registrations', label: 'App registrations', icon: <ShieldCheck /> },
+  { to: '/app-registrations', label: 'App registrations', icon: <ServiceIcon type="app-registrations" size={24} /> },
   { to: '/traffic', label: 'Traffic shaper', icon: <Gauge /> },
   { to: '/environment', label: 'Environment', icon: <RefreshCcw /> },
 ]

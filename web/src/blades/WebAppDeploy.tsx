@@ -25,7 +25,7 @@ export default function WebAppDeploy({ resource: r }: { resource: Resource }) {
   })
   const url = `http://localhost:${(r.properties.ports as { main?: number } | undefined)?.main ?? ''}`
   return (
-    <Card style={{ display: 'grid', gap: 10, maxWidth: 760 }}>
+    <Card style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr)', gap: 10, maxWidth: 760 }}>
       <Text weight="semibold" size={400}>Container image</Text>
       <Field label="Image (registry/repository:tag)"><Input value={image} onChange={(_, d) => setImage(d.value)} placeholder="localhost:5000/myapp:v1" /></Field>
       <Field label="App port (WEBSITES_PORT)"><Input value={port} onChange={(_, d) => setPort(d.value)} style={{ width: 120 }} /></Field>

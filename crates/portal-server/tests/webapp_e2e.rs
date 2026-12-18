@@ -43,7 +43,7 @@ async fn webapp_runs_image_from_registry() {
     assert_eq!(code, 200);
 
     let app_url = format!("{base}/providers/Microsoft.Web/sites/web1");
-    let (code, h, v) = a.call("PUT", &app_url, Some(json!({"properties":{"kind":"webapp","image":image,"port":8080,"appSettings":{"GREETING":"portal"}}}))).await;
+    let (code, h, v) = a.call("PUT", &app_url, Some(json!({"properties":{"kind":"webapp","image":image,"port":"8080","appSettings":{"GREETING":"portal"}}}))).await;
     assert_eq!(code, 201, "{v}");
     let op = a.wait_op(&h).await;
     assert_eq!(op["status"], "Succeeded", "{op}");
