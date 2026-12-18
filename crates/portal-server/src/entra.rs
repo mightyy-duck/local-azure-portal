@@ -383,7 +383,11 @@ fn client_credentials(headers: &HeaderMap, f: &HashMap<String, String>) -> (Stri
     (f.get("client_id").cloned().unwrap_or_default(), f.get("client_secret").cloned())
 }
 
-async fn token(State(m): State<S>, headers: HeaderMap, Path(_t): Path<String>, Form(f): Form<HashMap<String, String>>) -> Response {
+/// Lenient body parsing: form-encoded (real clients), or empty/other (old local tooling) which then behaves
+/// like an anonymous client_credentials request.
+async fn token(State(m): State<S>, headers: HeaderMap, Path(_t): Path<String>, body: axum::body::Bytes) -> Response {
+    let f: HashMap<String, String> = String::from_utf8_lossy(&body).split('&').filter_map(|p| p.split_once('='))
+        .map(|(k, v)| (urlencoding::decode(&k.replace('+', " ")).unwrap_or_default().into_owned(), urlencoding::decode(&v.replace('+', " ")).unwrap_or_default().into_owned())).collect();
     let g = |k: &str| f.get(k).cloned().unwrap_or_default();
     let (client_id, secret) = client_credentials(&headers, &f);
     let app = find_app(&m.store, &client_id);
@@ -398,7 +402,7 @@ async fn token(State(m): State<S>, headers: HeaderMap, Path(_t): Path<String>, F
         if let Some(r) = refresh { v["refresh_token"] = json!(r); }
         Json(v).into_response()
     };
-    match g("grant_type").as_str() {
+    match if f.contains_key("grant_type") { g("grant_type") } else { "client_credentials".to_string() }.as_str() {
         "client_credentials" => {
             // registered apps must present a valid secret; unknown clients (az CLI / SDK / Terraform pointed at the
             // local cloud) are accepted so ARM tooling works without setup ("full access first").
