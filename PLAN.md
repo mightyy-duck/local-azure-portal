@@ -308,3 +308,99 @@ Open questions are tracked in `CONTEXT.md`.
 2. Registry auth: no-auth by default for simplicity, or admin-user (htpasswd) on by default like real ACR?
 3. App Service v1 = **container apps only** (Linux), with code-deploy runtimes later? (Recommended.)
 4. Should one shared registry exist by default ("portal registry") so apps can be created without making an ACR first?
+
+---
+
+## 14. App Service + App Registration + Easy Auth (DRAFT 2026-12-18 — extends §13; owner to confirm)
+
+
+### Where we are (local-azure-portal)
+- Phase 0 and Phase 1 are done and tested: Redis, Storage, Key Vault, SQL, Cosmos, and env export/import.
+- Phase 2 has started. Functions is done (`Microsoft.Web/sites`, kind `functionapp`).
+- Also done: low-spec work, traffic shaper, arch detection, and ARM-lite checked against the JS SDK.
+- Not started: Service Bus, Event Hubs, Postgres/MySQL, App Config, Data Factory runner.
+- PLAN §13 (App Service + ACR) is only a proposal. No code exists yet, and the 4 open decisions are unanswered.
+- Easy Auth is listed there as "not in v1". Today the OAuth token endpoint is a fake that returns a static string.
+
+### Your confirmation, restated
+- Yes: App Service becomes a real provider like the others (container, ARM id, blades, export/import).
+- Add a simulated Entra ID: app registrations, a login callback, and Easy Auth in front of the app.
+- No real IAM. Tokens and claims should look like real Azure, and nothing is truly secured.
+
+### Decisions I'm proposing (please confirm or change)
+1. App Service v1 runs Linux container apps only. Code-deploy runtimes come later.
+2. ACR is a real `registry:2`, so a real `docker push` works. No fake C:/images upload.
+3. Registry auth is admin-user on by default, as in real ACR.
+4. Easy Auth is done as a reverse proxy in portal-core, not inside the app container.
+5. Entra is simulated in-process. There's no extra container and RAM stays near zero.
+
+### Step 1: Container Registry (PLAN §13.1)
+- `Microsoft.ContainerRegistry/registries` provider on `registry:2`, with a memory cap and idle auto-stop.
+- Blades: repositories and tags, access keys, quick-start push commands.
+- Check it against `@azure/arm-containerregistry` using `tools/sdk-compat`.
+
+### Step 2: App Service container apps (PLAN §13.2)
+- Extend `Microsoft.Web/sites` with kind `app,linux,container`.
+- Image comes from `linuxFxVersion` (`DOCKER|<registry>/<repo>:<tag>`). The portal pulls it and runs it with `WEBSITES_PORT`.
+- Blades: Overview, Deployment center, Configuration, Log stream.
+- Add an App Service plan resource, cosmetic only, for SKU and RAM budget.
+
+### Step 3: Simulated Entra ID (new core module)
+- One local tenant with a fixed tenant id and RSA signing keys, generated once and stored in SQLite.
+- Real-shaped endpoints:
+  - `/{tenant}/v2.0/.well-known/openid-configuration`
+  - `/discovery/v2.0/keys` (JWKS)
+  - `/oauth2/v2.0/authorize`
+  - `/oauth2/v2.0/token`
+  - `/oauth2/v2.0/logout`
+- Flows: auth code with PKCE, client credentials, refresh token, implicit/id_token.
+- Local users and groups are seeded, and the login page is a simple "pick a user" page.
+- Claims match the real v2 shape: `aud`, `iss`, `tid`, `oid`, `sub`, `preferred_username`, `name`, `roles`, `scp`, `groups`, `ver`, `azp`, `iat/nbf/exp`.
+- Replace the current fake token endpoint with this. ARM/CLI keep working with the same bearer shape.
+
+### Step 4: App registrations
+- New resource type with a blade UI like "Microsoft Entra ID, App registrations".
+- Fields: client id, redirect URIs (callback), client secrets, app roles, exposed scopes, and implicit grant toggles.
+- Optional per-app user assignment, so login can be refused ("assignment required").
+- Included in env export/import. Secrets are excluded unless a passphrase is set.
+
+### Step 5: Easy Auth on App Service
+- An `authsettingsV2` config blade, shaped like the real ARM config.
+- Settings: identity provider (Microsoft), client id/secret, issuer URL, require auth or allow anonymous, unauthenticated action (redirect 302 or 401), allowed audiences.
+- The portal proxy sits in front of the app and handles the real Easy Auth endpoints:
+  - `/.auth/login/aad`
+  - `/.auth/login/aad/callback`
+  - `/.auth/logout`
+  - `/.auth/me`
+  - `/.auth/refresh`
+- It sets the `AppServiceAuthSession` cookie and injects headers into the app:
+  - `X-MS-CLIENT-PRINCIPAL`
+  - `X-MS-CLIENT-PRINCIPAL-ID`
+  - `X-MS-CLIENT-PRINCIPAL-NAME`
+  - `X-MS-CLIENT-PRINCIPAL-IDP`
+  - `X-MS-TOKEN-AAD-ID-TOKEN`
+  - `X-MS-TOKEN-AAD-ACCESS-TOKEN`
+- Functions apps get the same Easy Auth, so one proxy serves both kinds.
+
+### Step 6: Wiring, testing, docs
+- App Service wizard: a "Create app registration automatically" checkbox that sets the callback to the app URL + `/.auth/login/aad/callback`.
+- Env export/import covers registrations, auth config, and the app image reference.
+- Tests: unit tests for JWT/claims and PKCE, plus e2e where a sample container app requires login.
+- Verify the tokens with a standard JWT library and with MSAL against the local authority.
+- Update PLAN §13, CONTEXT, and a parity doc, and record the owner decisions.
+
+### Open questions for you
+- Should the sample login page support multiple users and groups, or a single admin?
+- Do you want `<name>.azurewebsites.net` style hostnames via `*.localhost`, since the callback URL depends on it?
+- Is MSAL compatibility (authority = local URL) a must-have, or are Easy Auth headers enough?
+- Which should come first if time is short: ACR, or Entra + Easy Auth on Functions?
+
+### Risks
+- MSAL insists on trusted authority hosts and https. A `localhost` http authority may need a flag.
+- Low-spec: proxying adds little RAM, because it lives in the single portal process.
+- Scope creep: no conditional access, MFA, B2C, or Graph API. Say so in the UI.
+
+### Owner answers + build log (2026-12-18)
+- Local-first/offline: use real `registry:2` (pulled once, works offline after). Registry auth: none for now (full access); real IAM/user management later (revisit with Entra sim). App Service v1: Linux container apps only. No hidden default registry: the App Service wizard will offer "create registry" inline (decision by Claude).
+- DONE Step 1: `Microsoft.ContainerRegistry/registries` provider (`providers/src/registry.rs`), Repositories blade, icon, `tests/registry_e2e.rs` (real `docker push`, list, manifest, delete tag) passing.
+- NEXT: Step 2 App Service container apps, Step 3 Entra sim, Step 4 app registrations, Step 5 Easy Auth.

@@ -124,6 +124,10 @@ fn res_json(r: &Resource) -> Value {
         props["enableSoftDelete"] = json!(true);
         props["accessPolicies"] = json!([]);
     }
+    if r.rtype.eq_ignore_ascii_case("Microsoft.ContainerRegistry/registries") {
+        props["provisioningState"] = json!("Succeeded");
+        props["creationDate"] = json!(r.created.clone());
+    }
     json!({
         "id": r.id, "name": r.name, "type": r.rtype, "location": r.location,
         "tags": r.tags, "properties": props,

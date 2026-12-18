@@ -12,6 +12,7 @@ const FILES: Record<string, string> = {
   'microsoft.appconfiguration/configurationstores': 'app-configuration',
   'microsoft.dbforpostgresql/flexibleservers': 'azure-database-postgresql-server',
   'microsoft.dbformysql/flexibleservers': 'azure-database-mysql-server',
+  'microsoft.containerregistry/registries': 'container-registries',
   'resourcegroup': 'resource-groups',
   'subscription': 'subscriptions',
 }

@@ -8,6 +8,7 @@ pub mod environment;
 pub mod functions;
 pub mod keyvault;
 pub mod redis;
+pub mod registry;
 pub mod samples;
 pub mod sql;
 pub mod storage;
@@ -87,7 +88,7 @@ impl DataResponse {
 }
 
 pub fn registry() -> Vec<Arc<dyn ServiceProvider>> {
-    vec![Arc::new(redis::Redis), Arc::new(storage::Storage), Arc::new(keyvault::KeyVault), Arc::new(sql::SqlServer), Arc::new(cosmos::Cosmos), Arc::new(functions::FunctionApp)]
+    vec![Arc::new(redis::Redis), Arc::new(storage::Storage), Arc::new(keyvault::KeyVault), Arc::new(sql::SqlServer), Arc::new(cosmos::Cosmos), Arc::new(functions::FunctionApp), Arc::new(registry::Registry)]
 }
 
 /// Deterministic container name for a resource role, e.g. `lap-rg1-cache1-main`.
