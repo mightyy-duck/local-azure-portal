@@ -147,8 +147,12 @@ impl ServiceProvider for FunctionApp {
                 None => json!({}),
             });
             let p = free_port();
-            res.set_prop("ports", json!({"main": p}));
+            // Web apps sit behind the portal's Easy Auth proxy: `main` is the public (proxy) port, `backend` the container's.
+            // When the portal itself runs in Docker it cannot open host ports, so the container is published directly.
+            let backend = if net::in_docker() { p } else { free_port() };
+            res.set_prop("ports", json!({"main": p, "backend": backend}));
             res.set_prop("defaultHostName", json!(format!("localhost:{p}")));
+            res.set_prop("authSettings", json!({"enabled": false}));
             return Ok(());
         }
         let rt = req.get("runtime").and_then(|v| v.as_str()).unwrap_or("node");
@@ -177,6 +181,31 @@ impl ServiceProvider for FunctionApp {
             if let Some(p) = req.get("port").and_then(|v| v.as_u64()).filter(|p| *p > 0 && *p <= 65535) {
                 res.set_prop("appPort", json!(p));
             }
+            if let Some(a) = req.get("authSettings") {
+                if net::in_docker() && a["enabled"] == json!(true) {
+                    return Err(Error::Invalid("Easy Auth needs the portal to run on the host (not in Docker): the proxy must own the app's port".into()));
+                }
+                let enabled = a["enabled"].as_bool().unwrap_or(false);
+                let client_id = a["clientId"].as_str().unwrap_or_default().trim().to_string();
+                if enabled && client_id.is_empty() {
+                    return Err(Error::Invalid("Easy Auth needs a clientId (an app registration)".into()));
+                }
+                let action = a["unauthenticatedAction"].as_str().unwrap_or("RedirectToLoginPage");
+                if !["RedirectToLoginPage", "Return401", "Return403", "AllowAnonymous"].contains(&action) {
+                    return Err(Error::Invalid(format!("unknown unauthenticatedAction '{action}'")));
+                }
+                if let Some(sec) = a["clientSecret"].as_str().filter(|s| !s.is_empty()) {
+                    res.set_secret("authClientSecret", json!(sec));
+                }
+                res.set_prop("authSettings", json!({
+                    "enabled": enabled, "clientId": client_id, "provider": "azureActiveDirectory",
+                    "requireAuthentication": a["requireAuthentication"].as_bool().unwrap_or(true),
+                    "unauthenticatedAction": action,
+                    "allowedAudiences": a.get("allowedAudiences").cloned().unwrap_or(json!([])),
+                    "autoRegister": a["autoRegister"].as_bool().unwrap_or(true),
+                    "hasSecret": res.secret_str("authClientSecret").is_some(),
+                }));
+            }
         }
         if let Some(s) = req.get("appSettings") {
             res.set_prop("appSettings", Value::Object(validate_settings(s)?));
@@ -196,7 +225,7 @@ impl ServiceProvider for FunctionApp {
                 name: container_name(res, "main"),
                 image: res.prop_str("image").unwrap_or_default().to_string(),
                 env,
-                ports: vec![(port_prop(res, "main").unwrap_or(80), port as u16)],
+                ports: vec![(port_prop(res, "backend").or(port_prop(res, "main")).unwrap_or(80), port as u16)],
                 memory_mb: Some(512),
                 labels: [(LABEL_RESOURCE.to_string(), res.id.clone())].into(),
                 ..Default::default()
@@ -229,6 +258,9 @@ impl ServiceProvider for FunctionApp {
     }
 
     fn ready_port(&self, res: &Resource) -> Option<u16> {
+        if is_webapp(res) {
+            return port_prop(res, "backend").or(port_prop(res, "main"));
+        }
         port_prop(res, "main")
     }
 

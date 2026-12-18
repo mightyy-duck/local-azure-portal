@@ -48,6 +48,7 @@ async fn webapp_runs_image_from_registry() {
     let op = a.wait_op(&h).await;
     assert_eq!(op["status"], "Succeeded", "{op}");
 
+    portal_server::easyauth::reconcile(&a.manager); // the app's public port is served by the portal proxy
     let (_, _, v) = a.call("GET", &app_url, None).await;
     assert_eq!(v["properties"]["linuxFxVersion"], format!("DOCKER|{image}"), "{v}");
     let port = v["properties"]["ports"]["main"].as_u64().unwrap();
