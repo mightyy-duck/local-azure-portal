@@ -1,4 +1,4 @@
-import { Fragment, Suspense, useState } from 'react'
+import { Fragment, Suspense, useEffect, useState } from 'react'
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import {
@@ -10,6 +10,7 @@ import { apis, parseId, Resource } from '../api'
 import { notify, useProgress } from '../events'
 import { Card, Loading, StatusBadge, friendlyType } from '../ui'
 import { providerBlades } from '../blades/registry'
+import { addResource } from '../recents'
 import { ServiceIcon } from '../icons'
 import { TagsEditor } from './TagsEditor'
 
@@ -25,6 +26,7 @@ export function ResourceBlade() {
     refetchInterval: d => (['Creating', 'Deleting'].includes(d.state.data?.properties.provisioningState ?? '') ? 2000 : false),
     retry: false,
   })
+  useEffect(() => { if (q.data) addResource({ id: q.data.id, name: q.data.name, type: q.data.type }) }, [q.data?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const [confirm, setConfirm] = useState(false)
   const [deleteData, setDeleteData] = useState(true)
   const act = useMutation({

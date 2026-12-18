@@ -24,6 +24,7 @@ const resource = createRoute({
 
 const traffic = createRoute({ getParentRoute: () => root, path: '/traffic', component: lazyRouteComponent(() => import('./pages/Traffic'), 'Traffic') })
 const appRegs = createRoute({ getParentRoute: () => root, path: '/app-registrations', component: lazyRouteComponent(() => import('./pages/AppRegistrations'), 'AppRegistrations') })
-const tree = root.addChildren([appRegs, traffic, home, create, wizard, resources, groups, groupPage, service, activity, environment, resource])
+const appReg = createRoute({ getParentRoute: () => root, path: '/app-registrations/$appId', validateSearch: (s: Record<string, unknown>) => ({ blade: typeof s.blade === 'string' ? s.blade : 'overview' }), component: lazyRouteComponent(() => import('./pages/AppRegistrationDetail'), 'AppRegistrationDetail') })
+const tree = root.addChildren([appReg, appRegs, traffic, home, create, wizard, resources, groups, groupPage, service, activity, environment, resource])
 export const router = createRouter({ routeTree: tree, defaultPreload: 'intent' })
 declare module '@tanstack/react-router' { interface Register { router: typeof router } }

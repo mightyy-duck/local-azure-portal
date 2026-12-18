@@ -116,7 +116,14 @@ pub fn apps(store: &Store) -> Vec<Value> {
     load(store, "entra.apps")
 }
 pub fn find_app(store: &Store, client_id: &str) -> Option<Value> {
-    apps(store).into_iter().find(|a| a["appId"].as_str().is_some_and(|i| i.eq_ignore_ascii_case(client_id)))
+    apps(store).into_iter().find(|a| a["deletedDateTime"].is_null() && a["appId"].as_str().is_some_and(|i| i.eq_ignore_ascii_case(client_id)))
+}
+/// Redirect URIs of every platform (web, single-page app, public client).
+fn redirect_ok(app: &Value, uri: &str) -> bool {
+    ["redirectUris", "spaRedirectUris", "publicClientRedirectUris"].iter().any(|k| app[*k].as_array().is_some_and(|r| r.iter().any(|x| x.as_str() == Some(uri))))
+}
+fn deactivated(app: &Value) -> bool {
+    app["state"] == "Deactivated"
 }
 
 fn public_app(a: &Value) -> Value {
@@ -250,6 +257,8 @@ pub fn router() -> Router<S> {
         .route("/api/entra/info", get(info))
         .route("/api/entra/apps", get(list_apps).post(create_app))
         .route("/api/entra/apps/{id}", axum::routing::put(update_app).delete(delete_app))
+        .route("/api/entra/apps/{id}/restore", post(restore_app))
+        .route("/api/entra/apps/{id}/{action}", post(set_state))
         .route("/api/entra/apps/{id}/secrets", post(add_secret))
         .route("/api/entra/apps/{id}/secrets/{sid}", axum::routing::delete(delete_secret))
         .route("/api/entra/users", get(list_users).put(put_users))
@@ -308,8 +317,11 @@ async fn authorize(State(m): State<S>, Path(_t): Path<String>, Query(q): Query<H
     let Some(app) = find_app(&m.store, &g("client_id")) else {
         return html_page("Sign in error", &format!("<h3>AADSTS700016: Application with identifier '{}' was not found in the directory.</h3><small>Create it under App registrations in the portal.</small>", esc(&g("client_id")))).into_response();
     };
+    if deactivated(&app) {
+        return html_page("Sign in error", "<h3>AADSTS7000112: Application is disabled.</h3>").into_response();
+    }
     let ru = g("redirect_uri");
-    if !app["redirectUris"].as_array().is_some_and(|r| r.iter().any(|x| x.as_str() == Some(ru.as_str()))) {
+    if !redirect_ok(&app, &ru) {
         return html_page("Sign in error", &format!("<h3>AADSTS50011: The redirect URI '{}' does not match the redirect URIs configured for the application.</h3>", esc(&ru))).into_response();
     }
     let rt = g("response_type");
@@ -332,8 +344,11 @@ fn redirect_error(ru: &str, state: &str, code: &str, desc: &str, fragment: bool)
 async fn login(State(m): State<S>, headers: HeaderMap, Form(f): Form<HashMap<String, String>>) -> Response {
     let g = |k: &str| f.get(k).cloned().unwrap_or_default();
     let Some(app) = find_app(&m.store, &g("client_id")) else { return err(StatusCode::BAD_REQUEST, "invalid_client", "AADSTS700016: unknown application") };
+    if deactivated(&app) {
+        return err(StatusCode::BAD_REQUEST, "invalid_client", "AADSTS7000112: Application is disabled.");
+    }
     let ru = g("redirect_uri");
-    if !app["redirectUris"].as_array().is_some_and(|r| r.iter().any(|x| x.as_str() == Some(ru.as_str()))) {
+    if !redirect_ok(&app, &ru) {
         return err(StatusCode::BAD_REQUEST, "invalid_request", "AADSTS50011: redirect URI mismatch");
     }
     let Some(user) = users(&m.store).into_iter().find(|u| u["oid"].as_str() == Some(&g("oid"))) else { return err(StatusCode::BAD_REQUEST, "invalid_request", "unknown user") };
@@ -391,6 +406,9 @@ async fn token(State(m): State<S>, headers: HeaderMap, Path(_t): Path<String>, b
     let g = |k: &str| f.get(k).cloned().unwrap_or_default();
     let (client_id, secret) = client_credentials(&headers, &f);
     let app = find_app(&m.store, &client_id);
+    if app.as_ref().is_some_and(deactivated) {
+        return err(StatusCode::UNAUTHORIZED, "invalid_client", "AADSTS7000112: Application is disabled.");
+    }
     let secret_ok = |app: &Value| -> bool {
         let secrets = app["secrets"].as_array().cloned().unwrap_or_default();
         secret.as_ref().is_some_and(|s| secrets.iter().any(|x| x["value"].as_str() == Some(s.as_str()) && x["expires"].as_i64().map_or(true, |e| e > now())))
@@ -472,8 +490,9 @@ async fn info(headers: HeaderMap) -> Json<Value> {
     Json(json!({"tenantId": TENANT_ID, "authority": format!("http://{host}/{TENANT_ID}"), "issuer": issuer(&headers),
         "openidConfiguration": format!("http://{host}/{TENANT_ID}/v2.0/.well-known/openid-configuration")}))
 }
-async fn list_apps(State(m): State<S>) -> Json<Value> {
-    Json(Value::Array(apps(&m.store).iter().map(public_app).collect()))
+async fn list_apps(State(m): State<S>, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
+    let deleted = q.get("deleted").is_some_and(|v| v == "true");
+    Json(Value::Array(apps(&m.store).iter().filter(|a| a["deletedDateTime"].is_null() != deleted).map(public_app).collect()))
 }
 #[derive(Deserialize)]
 struct AppBody {
@@ -481,27 +500,32 @@ struct AppBody {
     display_name: Option<String>,
     #[serde(rename = "redirectUris")]
     redirect_uris: Option<Vec<String>>,
+    #[serde(rename = "spaRedirectUris")]
+    spa_redirect_uris: Option<Vec<String>>,
+    #[serde(rename = "publicClientRedirectUris")]
+    public_client_redirect_uris: Option<Vec<String>>,
+    #[serde(rename = "identifierUris")]
+    identifier_uris: Option<Vec<String>>,
     #[serde(rename = "appRoles")]
     app_roles: Option<Vec<Value>>,
     scopes: Option<Vec<String>>,
     #[serde(rename = "assignedUsers")]
     assigned_users: Option<Vec<String>>,
+    #[serde(rename = "signInAudience")]
+    sign_in_audience: Option<String>,
 }
 fn valid_redirects(r: &[String]) -> bool {
     r.iter().all(|u| u.starts_with("https://") || u.starts_with("http://localhost") || u.starts_with("http://127.0.0.1") || (u.contains("://") && !u.starts_with("http://")))
 }
 pub fn new_app(store: &Store, name: &str, redirects: Vec<String>) -> Value {
     let app_id = guid();
-    let a = json!({"appId": app_id, "id": guid(), "displayName": name, "redirectUris": redirects, "secrets": [],
-        "identifierUris": [format!("api://{app_id}")], "appRoles": [], "scopes": ["user_impersonation"], "assignedUsers": [],
-        "signInAudience": "AzureADMyOrg", "createdDateTime": chrono_now()});
+    let a = json!({"appId": app_id, "id": guid(), "displayName": name, "redirectUris": redirects, "spaRedirectUris": [], "publicClientRedirectUris": [],
+        "secrets": [], "identifierUris": [format!("api://{app_id}")], "appRoles": [], "scopes": ["user_impersonation"], "assignedUsers": [],
+        "signInAudience": "AzureADMyOrg", "state": "Activated", "deletedDateTime": null, "createdDateTime": now()});
     let mut all = apps(store);
     all.push(a.clone());
     save(store, "entra.apps", &all);
     a
-}
-fn chrono_now() -> String {
-    format!("{}", now())
 }
 async fn create_app(State(m): State<S>, Json(b): Json<AppBody>) -> Response {
     let name = b.display_name.unwrap_or_default();
@@ -525,7 +549,7 @@ fn edit(store: &Store, id: &str, f: impl FnOnce(&mut Value) -> Option<Response>)
     Json(out).into_response()
 }
 async fn update_app(State(m): State<S>, Path(id): Path<String>, Json(b): Json<AppBody>) -> Response {
-    if let Some(r) = &b.redirect_uris {
+    for r in [&b.redirect_uris, &b.spa_redirect_uris, &b.public_client_redirect_uris].into_iter().flatten() {
         if !valid_redirects(r) {
             return err(StatusCode::BAD_REQUEST, "invalid_request", "redirect URIs must be https, localhost, or a custom scheme");
         }
@@ -533,25 +557,48 @@ async fn update_app(State(m): State<S>, Path(id): Path<String>, Json(b): Json<Ap
     edit(&m.store, &id, |a| {
         if let Some(n) = b.display_name { a["displayName"] = json!(n); }
         if let Some(r) = b.redirect_uris { a["redirectUris"] = json!(r); }
+        if let Some(r) = b.spa_redirect_uris { a["spaRedirectUris"] = json!(r); }
+        if let Some(r) = b.public_client_redirect_uris { a["publicClientRedirectUris"] = json!(r); }
+        if let Some(r) = b.identifier_uris { a["identifierUris"] = json!(r); }
         if let Some(r) = b.app_roles { a["appRoles"] = json!(r); }
         if let Some(s) = b.scopes { a["scopes"] = json!(s); }
         if let Some(u) = b.assigned_users { a["assignedUsers"] = json!(u); }
+        if let Some(x) = b.sign_in_audience { a["signInAudience"] = json!(x); }
         None
     })
 }
-async fn delete_app(State(m): State<S>, Path(id): Path<String>) -> Response {
-    let mut all = apps(&m.store);
-    let n = all.len();
-    all.retain(|a| a["appId"].as_str() != Some(&id) && a["id"].as_str() != Some(&id));
-    save(&m.store, "entra.apps", &all);
-    if all.len() == n { err(StatusCode::NOT_FOUND, "not_found", "application not found") } else { StatusCode::NO_CONTENT.into_response() }
+/// Soft delete (moves to "Deleted applications", restorable); `?permanent=true` removes it for good.
+async fn delete_app(State(m): State<S>, Path(id): Path<String>, Query(q): Query<HashMap<String, String>>) -> Response {
+    if q.get("permanent").is_some_and(|v| v == "true") {
+        let mut all = apps(&m.store);
+        let n = all.len();
+        all.retain(|a| a["appId"].as_str() != Some(&id) && a["id"].as_str() != Some(&id));
+        save(&m.store, "entra.apps", &all);
+        return if all.len() == n { err(StatusCode::NOT_FOUND, "not_found", "application not found") } else { StatusCode::NO_CONTENT.into_response() };
+    }
+    let r = edit(&m.store, &id, |a| { a["deletedDateTime"] = json!(now()); None });
+    if r.status() == StatusCode::OK { StatusCode::NO_CONTENT.into_response() } else { r }
 }
-async fn add_secret(State(m): State<S>, Path(id): Path<String>) -> Response {
+async fn restore_app(State(m): State<S>, Path(id): Path<String>) -> Response {
+    edit(&m.store, &id, |a| { a["deletedDateTime"] = Value::Null; None })
+}
+async fn set_state(State(m): State<S>, Path((id, st)): Path<(String, String)>) -> Response {
+    let state = match st.as_str() { "activate" => "Activated", "deactivate" => "Deactivated", _ => return err(StatusCode::NOT_FOUND, "not_found", "unknown action") };
+    edit(&m.store, &id, |a| { a["state"] = json!(state); None })
+}
+#[derive(Deserialize, Default)]
+struct SecretBody {
+    description: Option<String>,
+    months: Option<i64>,
+}
+async fn add_secret(State(m): State<S>, Path(id): Path<String>, body: axum::body::Bytes) -> Response {
+    let b: SecretBody = serde_json::from_slice(&body).unwrap_or_default(); // empty body = defaults
     let value = rand_token(24).replace(['-', '_'], "x");
     let sid = guid();
+    let months = b.months.filter(|m| (1..=24).contains(m)).unwrap_or(24);
     let mut resp = None;
     let r = edit(&m.store, &id, |a| {
-        let s = json!({"keyId": sid, "hint": &value[..3], "value": value, "created": now(), "expires": now() + 63072000});
+        let s = json!({"keyId": sid, "description": b.description.unwrap_or_default(), "hint": &value[..3], "value": value, "created": now(), "expires": now() + months * 2_592_000});
         a["secrets"].as_array_mut().map(|v| v.push(s.clone()));
         resp = Some(s);
         None

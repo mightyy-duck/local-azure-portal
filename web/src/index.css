@@ -1,3 +1,7 @@
 
 /* lucide icons: consistent size/stroke inside buttons and nav */
 svg.lucide { width: 18px; height: 18px; stroke-width: 1.75; flex-shrink: 0; }
+
+/* links readable on both themes (router links are plain anchors) */
+a { color: var(--colorBrandForegroundLink, #4da3ff); }
+a:hover { color: var(--colorBrandForegroundLinkHover, #7ab8ff); }

@@ -35,6 +35,9 @@ export function resourceLink(id: string) {
   return { to: '/resource/$rg/$ns/$rtype/$name' as const, params: { rg: p[3], ns: p[5], rtype: p[6], name: p[7] }, search: { blade: 'overview' } }
 }
 
-export const friendlyType = (t: string) => t.split('/').pop()!.replace(/^./, c => c.toUpperCase())
+const TYPE_NAMES: Record<string, string> = {
+  'microsoft.containerregistry/registries': 'Container registry', 'microsoft.web/sites': 'App Service',
+}
+export const friendlyType = (t: string) => TYPE_NAMES[t.toLowerCase()] ?? t.split('/').pop()!.replace(/^./, c => c.toUpperCase())
 
 export function Loading() { return <div style={{ padding: 24 }}><Spinner label="Loading…" /></div> }

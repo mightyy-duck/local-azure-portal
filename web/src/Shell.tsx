@@ -1,15 +1,17 @@
 import { useState } from 'react'
-import { Link, Outlet, useNavigate, useRouterState } from '@tanstack/react-router'
+import { Link, Outlet, useRouterState } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import {
-  Badge, Button, Input, makeStyles, mergeClasses, MessageBar, MessageBarBody, Popover, PopoverSurface, PopoverTrigger,
+  Badge, Button, makeStyles, mergeClasses, MessageBar, MessageBarBody, Popover, PopoverSurface, PopoverTrigger,
   Text, tokens, Tooltip,
 } from '@fluentui/react-components'
-import { Bell, Gauge, History, House, List, Menu, Moon, Plus, RefreshCcw, Search, Sun, X } from 'lucide-react'
+import { Bell, Gauge, History, House, List, Menu, Moon, Plus, RefreshCcw, Sun, X } from 'lucide-react'
 import { apis } from './api'
 import { clearNotices, markAllRead, useNotices } from './events'
 import { toggleTheme, useTheme } from './theme'
 import { ServiceIcon } from './icons'
+import { GlobalSearch } from './GlobalSearch'
+import { addService } from './recents'
 
 const useStyles = makeStyles({
   root: { display: 'flex', flexDirection: 'column', height: '100vh', backgroundColor: tokens.colorNeutralBackground2 },
@@ -83,8 +85,6 @@ export function Shell() {
   const s = useStyles()
   const [open, setOpen] = useState(() => localStorage.getItem('nav-open') !== '0')
   const toggleNav = () => setOpen(o => { localStorage.setItem('nav-open', o ? '0' : '1'); return !o })
-  const [q, setQ] = useState('')
-  const nav = useNavigate()
   const path = useRouterState({ select: r => r.location.pathname })
   const { mode } = useTheme()
   const health = useQuery({ queryKey: ['health'], queryFn: apis.health, refetchInterval: 15_000 })
@@ -95,9 +95,7 @@ export function Shell() {
       <header className={s.top}>
         <Button appearance="transparent" className={s.topBtn} aria-label="Toggle navigation" icon={<Menu />} onClick={toggleNav} />
         <Link to="/" className={s.brand}><img src="/logo.svg" alt="" width={26} height={26} />Local Azure Portal</Link>
-        <form className={s.search} onSubmit={e => { e.preventDefault(); nav({ to: '/resources', search: { q } }) }}>
-          <Input value={q} onChange={(_, d) => setQ(d.value)} placeholder="Search resources" contentBefore={<Search />} style={{ width: '100%' }} />
-        </form>
+        <GlobalSearch />
         <div style={{ flex: 1 }} />
         <Notifications />
         <Tooltip content={mode === 'dark' ? 'Light theme' : 'Dark theme'} relationship="label">
@@ -108,13 +106,13 @@ export function Shell() {
       <div className={s.body}>
         <nav className={mergeClasses(s.nav, !open && s.navCollapsed)} aria-label="Primary">
           {NAV.map(n => (
-            <Link key={n.to} to={n.to} title={n.label} className={mergeClasses(s.navItem, !open && s.navItemCollapsed, (n.to === '/' ? path === '/' : path.startsWith(n.to)) && s.navActive)}>
+            <Link key={n.to} to={n.to} title={n.label} onClick={() => n.to === '/app-registrations' && addService({ to: '/app-registrations', title: 'App registrations', icon: 'app-registrations' })} className={mergeClasses(s.navItem, !open && s.navItemCollapsed, (n.to === '/' ? path === '/' : path.startsWith(n.to)) && s.navActive)}>
               {n.icon}<span>{n.label}</span>
             </Link>
           ))}
           <Text size={200} style={{ padding: '16px 16px 4px', display: open ? 'block' : 'none', color: tokens.colorNeutralForeground3 }}>Services</Text>
           {catalog.data?.map(c => (
-            <Link key={c.resource_type} to="/service/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} title={c.title} className={mergeClasses(s.navItem, !open && s.navItemCollapsed, path.toLowerCase().startsWith(`/service/${c.resource_type.toLowerCase()}`) && s.navActive)}>
+            <Link key={c.resource_type} to="/service/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} onClick={() => addService({ to: '/service/$ns/$rtype', params: { ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }, title: c.title, icon: c.resource_type })} title={c.title} className={mergeClasses(s.navItem, !open && s.navItemCollapsed, path.toLowerCase().startsWith(`/service/${c.resource_type.toLowerCase()}`) && s.navActive)}>
               <ServiceIcon type={c.resource_type} size={24} /><span>{c.title}</span>
             </Link>
           ))}

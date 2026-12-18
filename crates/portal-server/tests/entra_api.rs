@@ -124,3 +124,46 @@ async fn entra_flows() {
     assert_eq!(code, 200, "{b}");
     assert_eq!(claims(serde_json::from_str::<Value>(&b).unwrap()["access_token"].as_str().unwrap())["aud"], "https://management.azure.com");
 }
+
+#[tokio::test]
+async fn entra_app_lifecycle() {
+    let a = app();
+    let (_, _, v) = a.call("POST", "/api/entra/apps", Some(json!({"displayName": "Lifecycle", "redirectUris": []}))).await;
+    let cid = v["appId"].as_str().unwrap().to_string();
+    assert_eq!((v["state"].as_str(), v["deletedDateTime"].is_null()), (Some("Activated"), true));
+    // SPA + public client redirect URIs are valid redirect targets
+    let (code, _, v) = a.call("PUT", &format!("/api/entra/apps/{cid}"), Some(json!({"spaRedirectUris": ["http://localhost:4200/"], "publicClientRedirectUris": ["myapp://auth"]}))).await;
+    assert_eq!(code, 200, "{v}");
+    let authz = |ru: &str| format!("/{T}/oauth2/v2.0/authorize?client_id={cid}&redirect_uri={}&response_type=code&scope=openid", urlencoding::encode(ru));
+    for ru in ["http://localhost:4200/", "myapp://auth"] {
+        let (_, _, h) = send(&a, "GET", &authz(ru), "text/plain", String::new()).await;
+        assert!(h.contains("alice@local.onmicrosoft.com"), "{ru}: {h}");
+    }
+    // secrets carry a description and a chosen lifetime
+    let (code, _, s) = a.call("POST", &format!("/api/entra/apps/{cid}/secrets"), Some(json!({"description": "ci", "months": 6}))).await;
+    assert_eq!(code, 201, "{s}");
+    let life = s["expires"].as_i64().unwrap() - s["created"].as_i64().unwrap();
+    assert_eq!((s["description"].as_str(), life), (Some("ci"), 6 * 2_592_000));
+    // deactivated apps cannot sign in or get tokens; activating restores them
+    a.call("POST", &format!("/api/entra/apps/{cid}/deactivate"), None).await;
+    let (_, _, h) = send(&a, "GET", &authz("http://localhost:4200/"), "text/plain", String::new()).await;
+    assert!(h.contains("AADSTS7000112"), "{h}");
+    let (code, _, b) = send(&a, "POST", &format!("/{T}/oauth2/v2.0/token"), "application/x-www-form-urlencoded", form(&[("grant_type", "client_credentials"), ("client_id", &cid), ("client_secret", s["value"].as_str().unwrap()), ("scope", "https://graph.microsoft.com/.default")])).await;
+    assert_eq!(code, 401, "{b}");
+    a.call("POST", &format!("/api/entra/apps/{cid}/activate"), None).await;
+    let (_, _, h) = send(&a, "GET", &authz("http://localhost:4200/"), "text/plain", String::new()).await;
+    assert!(h.contains("alice@"), "{h}");
+    // soft delete -> Deleted applications -> restore; the client id stops working while deleted
+    let (code, _, _) = send(&a, "DELETE", &format!("/api/entra/apps/{cid}"), "application/json", String::new()).await;
+    assert_eq!(code, 204);
+    let (_, _, active) = a.call("GET", "/api/entra/apps", None).await;
+    let (_, _, deleted) = a.call("GET", "/api/entra/apps?deleted=true", None).await;
+    assert!(!active.to_string().contains(&cid) && deleted.to_string().contains(&cid));
+    let (_, _, h) = send(&a, "GET", &authz("http://localhost:4200/"), "text/plain", String::new()).await;
+    assert!(h.contains("AADSTS700016"), "{h}");
+    a.call("POST", &format!("/api/entra/apps/{cid}/restore"), None).await;
+    let (_, _, active) = a.call("GET", "/api/entra/apps", None).await;
+    assert!(active.to_string().contains(&cid));
+    let (code, _, _) = send(&a, "DELETE", &format!("/api/entra/apps/{cid}?permanent=true"), "application/json", String::new()).await;
+    assert_eq!(code, 204);
+}
