@@ -94,7 +94,7 @@ export function ServicePage() {
                 {rows.map(r => (
                   <TableRow key={r.id}>
                     <TableCell><input type="checkbox" aria-label={`Select ${r.name}`} checked={selected.includes(r.id)} onChange={() => toggle(r.id)} /></TableCell>
-                    <TableCell><ServiceIcon type={r.type} /> <Link {...resourceLink(r.id)}>{r.name}</Link></TableCell>
+                    <TableCell><ServiceIcon type={r.type} kind={(r.properties?.kind as string) ?? 'functionapp'} /> <Link {...resourceLink(r.id)}>{r.name}</Link></TableCell>
                     <TableCell><Link to="/group/$rg" params={{ rg: r.id.split('/')[4] }}>{r.id.split('/')[4]}</Link></TableCell>
                     <TableCell>{r.location}</TableCell>
                     <TableCell><StatusBadge r={r} /></TableCell>

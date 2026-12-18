@@ -68,7 +68,7 @@ export function ResourceBlade() {
           icon={sideOpen ? <ChevronsLeft /> : <ChevronsRight />} style={{ marginLeft: 6 }}
           onClick={() => setSideOpen(o => { localStorage.setItem('blade-nav-open', o ? '0' : '1'); return !o })} />
         {sideOpen && <div style={{ padding: '0 16px 12px' }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><ServiceIcon type={r.type} size={28} /><Text weight="semibold">{r.name}</Text></div>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}><ServiceIcon type={r.type} kind={(r.properties.kind as string) ?? 'functionapp'} size={28} /><Text weight="semibold">{r.name}</Text></div>
           <Text size={200} style={{ color: tokens.colorNeutralForeground3 }}>{friendlyType(r.type)}</Text>
         </div>}
         {tabs.map(t => (

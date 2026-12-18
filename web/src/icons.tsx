@@ -5,7 +5,8 @@ const FILES: Record<string, string> = {
   'microsoft.keyvault/vaults': 'key-vaults',
   'microsoft.sql/servers': 'sql-server',
   'microsoft.documentdb/databaseaccounts': 'azure-cosmos-db',
-  'microsoft.web/sites': 'function-apps',
+  'microsoft.web/sites': 'app-services',
+  'microsoft.web/sites#functionapp': 'function-apps',
   'microsoft.servicebus/namespaces': 'azure-service-bus',
   'microsoft.eventhub/namespaces': 'event-hubs',
   'microsoft.datafactory/factories': 'data-factories',
@@ -18,8 +19,10 @@ const FILES: Record<string, string> = {
   'subscription': 'subscriptions',
 }
 
-export function ServiceIcon({ type, size = 20, style }: { type: string; size?: number; style?: React.CSSProperties }) {
-  const file = FILES[type.toLowerCase()]
+/** `kind` (resource properties.kind) lets one ARM type show App Service or Function App artwork. */
+export function ServiceIcon({ type, size = 20, style, kind }: { type: string; size?: number; style?: React.CSSProperties; kind?: string }) {
+  const t = type.toLowerCase()
+  const file = (kind && FILES[`${t}#${kind.toLowerCase()}`]) || FILES[t]
   if (!file) return <span style={{ width: size, height: size, display: 'inline-block', ...style }} />
   return <img src={`/icons/azure/${file}.svg`} width={size} height={size} alt="" aria-hidden="true" style={{ flexShrink: 0, verticalAlign: 'middle', ...style }} />
 }

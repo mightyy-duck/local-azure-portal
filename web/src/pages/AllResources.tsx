@@ -34,7 +34,7 @@ export function AllResources() {
             <TableBody>
               {rows.map(r => (
                 <TableRow key={r.id}>
-                  <TableCell><ServiceIcon type={r.type} /> <Link {...resourceLink(r.id)}>{r.name}</Link></TableCell>
+                  <TableCell><ServiceIcon type={r.type} kind={(r.properties?.kind as string) ?? 'functionapp'} /> <Link {...resourceLink(r.id)}>{r.name}</Link></TableCell>
                   <TableCell>{friendlyType(r.type)}</TableCell>
                   <TableCell>{r.id.split('/')[4]}</TableCell>
                   <TableCell><StatusBadge r={r} /></TableCell>

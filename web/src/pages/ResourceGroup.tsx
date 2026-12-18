@@ -80,7 +80,7 @@ export function ResourceGroup() {
                 ...(groupBy ? [<TableRow key={`h-${t}`}><TableCell colSpan={4} style={{ fontWeight: 600, background: tokens.colorNeutralBackground3 }}>{friendlyType(t)} ({items.length})</TableCell></TableRow>] : []),
                 ...items.map(r => (
                   <TableRow key={r.id}>
-                    <TableCell><ServiceIcon type={r.type} /> <Link {...resourceLink(r.id)}>{r.name}</Link></TableCell>
+                    <TableCell><ServiceIcon type={r.type} kind={(r.properties?.kind as string) ?? 'functionapp'} /> <Link {...resourceLink(r.id)}>{r.name}</Link></TableCell>
                     <TableCell>{friendlyType(r.type)}</TableCell><TableCell>{r.location}</TableCell><TableCell><StatusBadge r={r} /></TableCell>
                   </TableRow>)),
               ])}
