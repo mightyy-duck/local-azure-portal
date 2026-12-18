@@ -6,10 +6,12 @@ services:
     restart: unless-stopped
     environment:
       # minutes of no use before a resource is stopped (data is kept; it restarts on next use). 0 = never.
+      # where browsers reach the portal (Easy Auth and app sign-in redirect here)
+      PORTAL_PUBLIC_URL: ${PORTAL_PUBLIC_URL:-http://localhost:8080}
       PORTAL_IDLE_STOP_MINUTES: ${PORTAL_IDLE_STOP_MINUTES:-30}
     ports:
       - "127.0.0.1:8080:8080"   # bound to localhost only: the portal controls Docker
-      - "127.0.0.1:18100-18119:18100-18119"   # traffic shaper proxy ports
+      - "127.0.0.1:18100-18119:18100-18119"   # traffic shaper and Easy Auth proxy ports
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - portal-data:/data

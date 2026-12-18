@@ -252,10 +252,7 @@ impl Manager {
         if !crate::net::in_docker() {
             return Ok(free_port());
         }
-        let used: Vec<u16> = self.store.list_resources(None).unwrap_or_default().iter().map(|r| profile_of(r).port).collect();
-        (18100..18120u16)
-            .find(|p| !used.contains(p) && std::net::TcpListener::bind(("0.0.0.0", *p)).is_ok())
-            .ok_or_else(|| Error::Invalid("no free traffic shaper port (18100-18119 are all in use)".into()))
+        self.pick_published_port()
     }
 
     fn chaos_view(&self, res: &Resource) -> Value {

@@ -363,9 +363,34 @@ impl Manager {
         self.recreate(id, &format!("regenerate {which}"), move |p, r| p.rotate_secret(r, &w)).await
     }
 
+    /// A free port from the range the portal container publishes (18100-18119), used by traffic shaper proxies
+    /// and Easy Auth proxies when the portal runs in Docker.
+    pub fn pick_published_port(&self) -> Result<u16> {
+        let mut used: Vec<u16> = vec![];
+        for r in self.store.list_resources(None).unwrap_or_default() {
+            if let Some(p) = r.properties.get("chaos").and_then(|c| c.get("port")).and_then(|p| p.as_u64()) { used.push(p as u16); }
+            if r.rtype.eq_ignore_ascii_case("Microsoft.Web/sites") && r.properties["authSettings"]["enabled"] == json!(true) {
+                if let Some(p) = r.properties["ports"]["main"].as_u64() { used.push(p as u16); }
+            }
+        }
+        (18100..18120u16)
+            .find(|p| !used.contains(p) && std::net::TcpListener::bind(("0.0.0.0", *p)).is_ok())
+            .ok_or_else(|| Error::Invalid("no free published port (18100-18119 are all in use by traffic shapers or Easy Auth)".into()))
+    }
+
     /// Change a resource's configuration (e.g. function app settings) and recreate its containers.
     pub async fn reconfigure(self: &Arc<Self>, id: &str, req: &Value) -> Result<Resource> {
-        let req = req.clone();
+        let mut req = req.clone();
+        // Portal in Docker: an Easy Auth proxy can only listen on a port the portal container publishes (18100-18119).
+        if crate::net::in_docker() && req["authSettings"]["enabled"] == json!(true) {
+            let cur = self.store.get_resource(id)?;
+            if cur.rtype.eq_ignore_ascii_case("Microsoft.Web/sites") && cur.prop_str("kind") == Some("webapp") {
+                let main = cur.properties["ports"]["main"].as_u64().unwrap_or(0) as u16;
+                let backend = cur.properties["ports"]["backend"].as_u64().unwrap_or(0) as u16;
+                let port = if main != backend && (18100..18120).contains(&main) { main } else { self.pick_published_port()? };
+                req["_proxyPort"] = json!(port);
+            }
+        }
         self.recreate(id, "configure", move |p, r| p.configure(r, &req)).await
     }
 

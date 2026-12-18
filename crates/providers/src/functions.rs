@@ -194,8 +194,16 @@ impl ServiceProvider for FunctionApp {
                 res.set_prop("startupCommand", json!(c.trim()));
             }
             if let Some(a) = req.get("authSettings") {
-                if net::in_docker() && a["enabled"] == json!(true) {
-                    return Err(Error::Invalid("Easy Auth needs the portal to run on the host (not in Docker): the proxy must own the app's port".into()));
+                if net::in_docker() {
+                    // the container stays published on `backend`; with Easy Auth the public port is the proxy's (published range)
+                    let backend = res.properties["ports"]["backend"].as_u64().unwrap_or(0);
+                    let public = if a["enabled"] == json!(true) {
+                        req.get("_proxyPort").and_then(|v| v.as_u64()).unwrap_or(backend)
+                    } else {
+                        backend
+                    };
+                    res.set_prop("ports", json!({"main": public, "backend": backend}));
+                    res.set_prop("defaultHostName", json!(format!("localhost:{public}")));
                 }
                 let enabled = a["enabled"].as_bool().unwrap_or(false);
                 let client_id = a["clientId"].as_str().unwrap_or_default().trim().to_string();

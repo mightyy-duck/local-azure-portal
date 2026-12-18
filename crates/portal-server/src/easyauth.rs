@@ -57,7 +57,9 @@ fn rand_id() -> String {
 pub fn reconcile(m: &M) {
     let Ok(all) = m.store.list_resources(None) else { return };
     let mut want: HashMap<String, u16> = HashMap::new();
-    for r in all.iter().filter(|r| r.rtype.eq_ignore_ascii_case("Microsoft.Web/sites") && r.properties["kind"] == "webapp" && !providers::net::in_docker()) {
+    for r in all.iter().filter(|r| r.rtype.eq_ignore_ascii_case("Microsoft.Web/sites") && r.properties["kind"] == "webapp"
+        // in Docker the container is published directly unless Easy Auth is on (then the proxy owns a published port)
+        && (!providers::net::in_docker() || r.properties["authSettings"]["enabled"] == json!(true))) {
         if r.properties["provisioningState"] == "Failed" || r.properties["provisioningState"] == "Deleting" {
             continue;
         }
@@ -82,7 +84,8 @@ pub fn reconcile(m: &M) {
         let ctx = Ctx { m: m.clone(), id: id.clone(), http: reqwest::Client::builder().redirect(reqwest::redirect::Policy::none()).timeout(std::time::Duration::from_secs(120)).build().unwrap() };
         let app = Router::new().fallback(handle).with_state(ctx);
         let h = tokio::spawn(async move {
-            match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
+            let bind_host = if providers::net::in_docker() { "0.0.0.0" } else { "127.0.0.1" };
+            match tokio::net::TcpListener::bind((bind_host, port)).await {
                 Ok(lis) => { let _ = axum::serve(lis, app).await; }
                 Err(e) => tracing::warn!("web app proxy cannot bind port {port}: {e}"),
             }
