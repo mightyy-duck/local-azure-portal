@@ -73,8 +73,7 @@ export function ResourceBlade() {
         </div>}
         {tabs.map(t => (
           <Link key={t.key} to="/resource/$rg/$ns/$rtype/$name" params={{ rg, ns, rtype, name }} search={{ blade: t.key }}
-            title={t.title} aria-label={t.title} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: sideOpen ? '8px 16px' : '8px 14px', textDecoration: 'none', color: 'inherit', fontWeight: t.key === active.key ? 600 : 400,
-              background: t.key === active.key ? tokens.colorNeutralBackground1Selected : undefined }}>
+            title={t.title} aria-label={t.title} className={`side-item${t.key === active.key ? ' active' : ''}`} style={sideOpen ? undefined : { padding: '8px 14px' }}>
             <MenuIcon k={t.key} />{sideOpen && t.title}
           </Link>
         ))}

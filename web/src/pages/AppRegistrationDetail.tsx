@@ -243,7 +243,8 @@ export function AppRegistrationDetail() {
   const save = (b: Record<string, unknown>) => saveM.mutate(b)
   const groups = [...new Set(MENU.map(m => m.group).filter(Boolean))] as string[]
   const item = (m: (typeof MENU)[number], indent = false) => (
-    <Link key={m.key} onClick={() => go(m.key)} style={{ display: 'flex', alignItems: 'center', gap: 10, padding: `7px ${indent ? 28 : 16}px`, textDecoration: 'none', color: 'inherit', fontWeight: m.key === cur.key ? 600 : 400, background: m.key === cur.key ? tokens.colorNeutralBackground1Selected : undefined }}><MenuIcon k={m.key} />{m.title}</Link>
+    <div key={m.key} role="link" tabIndex={0} className={`side-item${indent ? ' indent' : ''}${m.key === cur.key ? ' active' : ''}`}
+      onClick={() => go(m.key)} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && go(m.key)}><MenuIcon k={m.key} />{m.title}</div>
   )
   return (
     <div style={{ display: 'flex', height: '100%' }}>
@@ -252,7 +253,7 @@ export function AppRegistrationDetail() {
         {MENU.filter(m => !m.group).map(m => item(m))}
         {groups.map(g => (
           <div key={g}>
-            <div onClick={() => setOpen(o => ({ ...o, [g]: !o[g] }))} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '7px 12px', cursor: 'pointer' }}>
+            <div className="side-group" role="button" tabIndex={0} onClick={() => setOpen(o => ({ ...o, [g]: !o[g] }))} onKeyDown={e => (e.key === 'Enter' || e.key === ' ') && setOpen(o => ({ ...o, [g]: !o[g] }))}>
               {open[g] ? <ChevronDown size={14} /> : <ChevronRight size={14} />}{g}
             </div>
             {open[g] && MENU.filter(m => m.group === g).map(m => item(m, true))}
