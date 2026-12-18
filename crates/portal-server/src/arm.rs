@@ -34,8 +34,6 @@ pub fn router(m: S) -> Router {
         .route("/subscriptions/{sub}/providers/{ns}", get(get_provider))
         .route("/subscriptions/{sub}/providers/{ns}/register", post(register_provider))
         .route("/metadata/endpoints", get(metadata_endpoints))
-        .route("/{tenant}/oauth2/v2.0/token", post(token))
-        .route("/{tenant}/oauth2/token", post(token))
         .route("/api/samples/load", post(load_samples))
         .route("/api/environment/export", post(env_export))
         .route("/api/environment/import", post(env_import))
@@ -63,6 +61,7 @@ pub fn router(m: S) -> Router {
             axum::routing::any(data_plane),
         )
         .route("/cosmos-explorer/{rg}/{name}/{*rest}", axum::routing::any(cosmos_explorer))
+        .merge(crate::entra::router())
         .layer(axum::middleware::from_fn(request_ids))
         .with_state(m)
 }
@@ -436,7 +435,7 @@ fn rand_byte() -> u8 {
     (x >> 24) as u8
 }
 
-const TENANT_ID: &str = "00000000-0000-0000-0000-0000000000a1";
+use crate::entra::TENANT_ID;
 
 async fn tenants() -> Json<Value> {
     Json(json!({"value": [{"id": format!("/tenants/{TENANT_ID}"), "tenantId": TENANT_ID, "displayName": "Local tenant"}]}))
@@ -471,10 +470,6 @@ async fn metadata_endpoints(headers: axum::http::HeaderMap) -> Json<Value> {
         "name": "LocalAzurePortal", "portal": base, "authentication": {"loginEndpoint": base, "audiences": [base], "tenant": TENANT_ID},
         "resourceManager": base, "suffixes": {"keyVaultDns": "localhost", "storage": "localhost"},
     }))
-}
-/// Fake OAuth token endpoint: the local portal does not authenticate, any client gets a bearer token.
-async fn token(Path(_tenant): Path<String>) -> Json<Value> {
-    Json(json!({"token_type": "Bearer", "expires_in": 86400, "ext_expires_in": 86400, "access_token": "local-azure-portal-token"}))
 }
 
 #[derive(Deserialize, Default)]

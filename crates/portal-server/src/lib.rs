@@ -1,5 +1,6 @@
 //! HTTP layer: ARM-style resource API, portal helper API, SSE events, embedded SPA.
 pub mod arm;
+pub mod entra;
 pub mod web;
 
 use axum::{
