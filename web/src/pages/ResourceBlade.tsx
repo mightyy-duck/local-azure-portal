@@ -43,7 +43,7 @@ export function ResourceBlade() {
   const r = q.data
   const state = r.properties.provisioningState
   const busy = state === 'Creating' || state === 'Deleting'
-  const extra = providerBlades[r.type.toLowerCase()] ?? []
+  const extra = (providerBlades[r.type.toLowerCase()] ?? []).filter(b => !b.when || b.when(r))
   const tabs = [
     { key: 'overview', title: 'Overview' },
     { key: 'connection', title: 'Connection' },

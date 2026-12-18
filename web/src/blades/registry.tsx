@@ -5,7 +5,11 @@ export interface BladeDef {
   key: string
   title: string
   component: LazyExoticComponent<ComponentType<{ resource: Resource }>>
+  /** show the blade only for matching resources (e.g. web apps vs function apps) */
+  when?: (r: Resource) => boolean
 }
+
+const isWeb = (r: Resource) => r.properties.kind === 'webapp'
 
 /** Provider specific blades by resource type (lower case). Add one entry per service explorer. */
 export const providerBlades: Record<string, BladeDef[]> = {
@@ -29,8 +33,9 @@ export const providerBlades: Record<string, BladeDef[]> = {
     { key: 'repos', title: 'Repositories', component: lazy(() => import('./RegistryRepos')) },
   ],
   'microsoft.web/sites': [
-    { key: 'functions', title: 'Functions', component: lazy(() => import('./FunctionsList')) },
-    { key: 'code', title: 'Code & deploy', component: lazy(() => import('./FunctionsCode')) },
+    { key: 'deployment', title: 'Deployment center', component: lazy(() => import('./WebAppDeploy')), when: isWeb },
+    { key: 'functions', title: 'Functions', component: lazy(() => import('./FunctionsList')), when: (r) => !isWeb(r) },
+    { key: 'code', title: 'Code & deploy', component: lazy(() => import('./FunctionsCode')), when: (r) => !isWeb(r) },
     { key: 'config', title: 'Configuration', component: lazy(() => import('./FunctionsConfig')) },
   ],
 }

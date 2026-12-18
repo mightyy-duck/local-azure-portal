@@ -58,6 +58,10 @@ fn safe_rel(p: &str) -> Result<String> {
     Ok(p.to_string())
 }
 
+fn is_webapp(res: &Resource) -> bool {
+    res.prop_str("kind") == Some("webapp")
+}
+
 fn settings(res: &Resource) -> Vec<(String, String)> {
     res.properties.get("appSettings").and_then(|v| v.as_object()).map(|o| {
         o.iter().map(|(k, v)| (k.clone(), v.as_str().map(String::from).unwrap_or_else(|| v.to_string()))).collect()
@@ -103,11 +107,15 @@ impl ServiceProvider for FunctionApp {
     fn info(&self) -> ProviderInfo {
         ProviderInfo {
             resource_type: TYPE.into(),
-            title: "Function App".into(),
-            description: "Azure Functions host (official image) with code deploy, HTTP test, logs and app settings.".into(),
+            title: "App Service / Function App".into(),
+            description: "Function App (official Functions host) or a container Web App that runs an image from your container registry.".into(),
             category: "Compute".into(),
             est_ram_mb: 512,
             schema: json!({"type":"object","properties":{
+                "kind":{"type":"string","title":"Type","enum":["functionapp","webapp"],"default":"functionapp",
+                    "description":"functionapp = Azure Functions host. webapp = container Web App (set Container image below)."},
+                "image":{"type":"string","title":"Container image (web app only)","description":"e.g. localhost:5000/myapp:v1 from your Container registry"},
+                "port":{"type":"number","title":"App port (web app only)","default":80,"description":"Port the app listens on (WEBSITES_PORT)"},
                 "runtime":{"type":"string","title":"Runtime stack","enum":["node","python","dotnet-isolated","java","powershell"],"default":"node"},
                 "runtimeVersion":{"type":"string","title":"Runtime version","description":"Choices depend on the runtime stack.",
                     "enumBy":{"field":"runtime","values":runtime_versions(),"defaults":runtime_defaults()}}
@@ -117,6 +125,32 @@ impl ServiceProvider for FunctionApp {
     }
 
     fn prepare(&self, res: &mut Resource, req: &Value) -> Result<()> {
+        let kind = req.get("kind").and_then(|v| v.as_str()).unwrap_or("functionapp");
+        if !["functionapp", "webapp"].contains(&kind) {
+            return Err(Error::Invalid(format!("unsupported kind '{kind}'")));
+        }
+        res.set_prop("kind", json!(kind));
+        if kind == "webapp" {
+            let image = req.get("image").and_then(|v| v.as_str()).map(str::trim).unwrap_or_default();
+            if image.is_empty() || image.contains(char::is_whitespace) {
+                return Err(Error::Invalid("a web app needs a container image (e.g. localhost:5000/myapp:v1)".into()));
+            }
+            let port = req.get("port").and_then(|v| v.as_u64()).unwrap_or(80);
+            if port == 0 || port > 65535 {
+                return Err(Error::Invalid("port must be 1-65535".into()));
+            }
+            res.set_prop("image", json!(image));
+            res.set_prop("linuxFxVersion", json!(format!("DOCKER|{image}")));
+            res.set_prop("appPort", json!(port));
+            res.set_prop("appSettings", match req.get("appSettings") {
+                Some(s) => Value::Object(validate_settings(s)?),
+                None => json!({}),
+            });
+            let p = free_port();
+            res.set_prop("ports", json!({"main": p}));
+            res.set_prop("defaultHostName", json!(format!("localhost:{p}")));
+            return Ok(());
+        }
         let rt = req.get("runtime").and_then(|v| v.as_str()).unwrap_or("node");
         let def = RUNTIMES.iter().find(|r| r.0 == rt).ok_or_else(|| Error::Invalid(format!("unsupported runtime '{rt}'")))?;
         let ver = req.get("runtimeVersion").and_then(|v| v.as_str()).filter(|v| !v.is_empty()).unwrap_or(def.1);
@@ -135,6 +169,15 @@ impl ServiceProvider for FunctionApp {
     }
 
     fn configure(&self, res: &mut Resource, req: &Value) -> Result<()> {
+        if is_webapp(res) {
+            if let Some(i) = req.get("image").and_then(|v| v.as_str()).map(str::trim).filter(|i| !i.is_empty() && !i.contains(char::is_whitespace)) {
+                res.set_prop("image", json!(i));
+                res.set_prop("linuxFxVersion", json!(format!("DOCKER|{i}")));
+            }
+            if let Some(p) = req.get("port").and_then(|v| v.as_u64()).filter(|p| *p > 0 && *p <= 65535) {
+                res.set_prop("appPort", json!(p));
+            }
+        }
         if let Some(s) = req.get("appSettings") {
             res.set_prop("appSettings", Value::Object(validate_settings(s)?));
         }
@@ -142,6 +185,23 @@ impl ServiceProvider for FunctionApp {
     }
 
     fn containers(&self, res: &Resource) -> Vec<ContainerSpec> {
+        if is_webapp(res) {
+            let port = res.properties.get("appPort").and_then(|v| v.as_u64()).unwrap_or(80);
+            let mut env: Vec<(String, String)> = vec![("WEBSITES_PORT".into(), port.to_string()), ("PORT".into(), port.to_string())];
+            for (k, v) in settings(res) {
+                env.retain(|(ek, _)| *ek != k);
+                env.push((k, v));
+            }
+            return vec![ContainerSpec {
+                name: container_name(res, "main"),
+                image: res.prop_str("image").unwrap_or_default().to_string(),
+                env,
+                ports: vec![(port_prop(res, "main").unwrap_or(80), port as u16)],
+                memory_mb: Some(512),
+                labels: [(LABEL_RESOURCE.to_string(), res.id.clone())].into(),
+                ..Default::default()
+            }];
+        }
         let Ok(def) = runtime(res) else { return vec![] };
         let ver = res.prop_str("runtimeVersion").unwrap_or(def.1);
         let master = res.secret_str("masterKey").unwrap_or_default().to_string();
@@ -174,6 +234,9 @@ impl ServiceProvider for FunctionApp {
 
     /// The published port opens before the host is up; wait for the admin API.
     async fn post_start(&self, res: &Resource) -> Result<()> {
+        if is_webapp(res) {
+            return Ok(());
+        }
         for _ in 0..90 {
             if let Ok((200, _)) = admin(res, reqwest::Method::GET, "/admin/host/status", None).await {
                 return Ok(());
@@ -185,8 +248,13 @@ impl ServiceProvider for FunctionApp {
 
     fn connection(&self, res: &Resource) -> ConnectionInfo {
         let port = port_prop(res, "main").unwrap_or(80);
-        let master = res.secret_str("masterKey").unwrap_or_default();
         let mut c = ConnectionInfo::default();
+        if is_webapp(res) {
+            c.endpoints.insert("url".into(), format!("http://localhost:{port}"));
+            c.endpoints.insert("internal".into(), format!("http://{}:{}", container_name(res, "main"), res.properties.get("appPort").and_then(|v| v.as_u64()).unwrap_or(80)));
+            return c;
+        }
+        let master = res.secret_str("masterKey").unwrap_or_default();
         c.endpoints.insert("url".into(), format!("http://localhost:{port}"));
         c.endpoints.insert("internal".into(), format!("http://{}:80", container_name(res, "main")));
         c.keys.insert("master".into(), master.into());
@@ -196,6 +264,9 @@ impl ServiceProvider for FunctionApp {
 
     fn needs_running(&self, method: &str, path: &str) -> bool {
         // browsing/editing stored code works on a stopped container; everything else talks to the host
+        if path == "settings" || path == "app" {
+            return false;
+        }
         !(path == "files" || path.starts_with("files/") || path == "file" || (path == "deploy" && method == "POST") || path == "settings")
     }
 
@@ -203,6 +274,16 @@ impl ServiceProvider for FunctionApp {
         let seg: Vec<&str> = req.path.split('/').filter(|s| !s.is_empty()).collect();
         let q = |k: &str| req.query.get(k).cloned().unwrap_or_default();
         let running = res.properties.get("powerState").and_then(|v| v.as_str()) == Some("Running");
+        if is_webapp(res) {
+            return match (seg.as_slice(), req.method.as_str()) {
+                (["app"], "GET") | (["settings"], "GET") => Ok(DataResponse::json(200, &json!({
+                    "image": res.properties.get("image"), "port": res.properties.get("appPort"),
+                    "url": format!("http://localhost:{}", port_prop(res, "main").unwrap_or(80)),
+                    "appSettings": res.properties.get("appSettings").cloned().unwrap_or(json!({})),
+                }))),
+                _ => Err(Error::NotFound(format!("data path '{}' (web apps have no Functions data plane)", req.path))),
+            };
+        }
         match (seg.as_slice(), req.method.as_str()) {
             (["status"], "GET") => {
                 let (s, b) = admin(res, reqwest::Method::GET, "/admin/host/status", None).await?;

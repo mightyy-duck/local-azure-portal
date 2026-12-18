@@ -222,6 +222,33 @@ impl Manager {
         Ok((res, Some(op)))
     }
 
+    /// The portal registry resource that serves `image` (`localhost:<port>/repo:tag`), if any.
+    fn local_registry_for(&self, image: &str) -> Option<Resource> {
+        let host = image.strip_prefix("localhost:")?.split('/').next()?;
+        let port: u64 = host.parse().ok()?;
+        self.store.list_resources(None).ok()?.into_iter()
+            .find(|r| r.rtype.eq_ignore_ascii_case("Microsoft.ContainerRegistry/registries") && r.properties["ports"]["main"].as_u64() == Some(port))
+    }
+
+    async fn ensure_registry_started(&self, reg: &Resource) -> Result<()> {
+        let d = self.docker()?;
+        let p = self.provider(&reg.rtype)?;
+        for s in p.containers(reg) {
+            if d.is_running(&s.name).await.map_err(docker_err)? == Some(false) {
+                d.start(&s.name).await.map_err(docker_err)?;
+            }
+        }
+        if let Some((h, port)) = ready_target(p.as_ref(), reg) {
+            docker_driver::wait_tcp(&h, port, Duration::from_secs(60)).await.map_err(docker_err)?;
+        }
+        if reg.properties.get("powerState").and_then(|v| v.as_str()) == Some("Stopped") {
+            let mut r = reg.clone();
+            r.set_prop("powerState", json!("Running"));
+            self.store.update_resource(&r)?;
+        }
+        Ok(())
+    }
+
     async fn provision(&self, id: &str) -> Result<()> {
         let res = self.store.get_resource(id)?;
         let provider = self.provider(&res.rtype)?;
@@ -235,7 +262,16 @@ impl Manager {
                 self.emit("progress", &rid, json!({"message": format!("{} has no native build for this machine; running {} under emulation (slower, more RAM)", s.image, platform.as_deref().unwrap_or(""))}));
             }
             s.platform = platform.clone();
-            d.ensure_image(&s.image, platform.as_deref(), |m| self.emit("progress", &rid, json!({"message": m}))).await.map_err(docker_err)?;
+            let progress = |m: String| self.emit("progress", &rid, json!({"message": m}));
+            if let Some(reg) = self.local_registry_for(&s.image) {
+                // image lives in one of the portal's registries: make sure it is running, then always pull
+                self.ensure_registry_started(&reg).await?;
+                if d.pull_image(&s.image, platform.as_deref(), &progress).await.is_err() && !d.image_present(&s.image).await {
+                    return Err(Error::Provider(format!("image {} was not found in registry '{}' (push it first)", s.image, reg.name)));
+                }
+            } else {
+                d.ensure_image(&s.image, platform.as_deref(), progress).await.map_err(docker_err)?;
+            }
         }
         for s in &specs {
             for (v, _) in &s.volumes {

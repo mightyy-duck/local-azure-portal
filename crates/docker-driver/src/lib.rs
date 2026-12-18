@@ -152,6 +152,12 @@ impl DockerHost {
         if self.image_present(image).await {
             return Ok(());
         }
+        self.pull_image(image, platform, progress).await
+    }
+
+    /// Always pull (used for images from the portal's own registries, so a redeploy sees new pushes).
+    pub async fn pull_image(&self, image: &str, platform: Option<&str>, progress: impl Fn(String)) -> Result<()> {
+        let image = &with_tag(image);
         progress(format!("Pulling image {image}"));
         let mut ob = CreateImageOptionsBuilder::new().from_image(image);
         if let Some(p) = platform {
