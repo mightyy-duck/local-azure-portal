@@ -11,6 +11,7 @@ import { clearNotices, markAllRead, useNotices } from './events'
 import { toggleTheme, useTheme } from './theme'
 import { ServiceIcon } from './icons'
 import { GlobalSearch } from './GlobalSearch'
+import { serviceLink, useServices } from './services'
 import { addService } from './recents'
 
 const useStyles = makeStyles({
@@ -88,7 +89,8 @@ export function Shell() {
   const path = useRouterState({ select: r => r.location.pathname })
   const { mode } = useTheme()
   const health = useQuery({ queryKey: ['health'], queryFn: apis.health, refetchInterval: 15_000 })
-  const catalog = useQuery({ queryKey: ['catalog'], queryFn: apis.catalog, staleTime: Infinity })
+  const catalog = useServices()
+  const search = useRouterState({ select: r => r.location.search as { kind?: string } })
 
   return (
     <div className={s.root}>
@@ -111,11 +113,15 @@ export function Shell() {
             </Link>
           ))}
           <Text size={200} style={{ padding: '16px 16px 4px', display: open ? 'block' : 'none', color: tokens.colorNeutralForeground3 }}>Services</Text>
-          {catalog.data?.map(c => (
-            <Link key={c.resource_type} to="/service/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} onClick={() => addService({ to: '/service/$ns/$rtype', params: { ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }, title: c.title, icon: c.resource_type })} title={c.title} className={mergeClasses(s.navItem, !open && s.navItemCollapsed, path.toLowerCase().startsWith(`/service/${c.resource_type.toLowerCase()}`) && s.navActive)}>
-              <ServiceIcon type={c.resource_type} size={24} /><span>{c.title}</span>
-            </Link>
-          ))}
+          {catalog.data?.map(c => {
+            const l = serviceLink(c)
+            const active = path.toLowerCase().startsWith(`/service/${c.resource_type.toLowerCase()}`) && (!c.kind || search.kind === c.kind)
+            return (
+              <Link key={c.key} {...l} onClick={() => addService({ to: l.to, params: l.params, search: l.search, title: c.title, icon: c.icon })} title={c.title} className={mergeClasses(s.navItem, !open && s.navItemCollapsed, active && s.navActive)}>
+                <ServiceIcon type={c.icon} size={24} /><span>{c.title}</span>
+              </Link>
+            )
+          })}
         </nav>
         <main className={s.main}>
           {health.data && !health.data.docker && (

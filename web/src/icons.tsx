@@ -7,6 +7,7 @@ const FILES: Record<string, string> = {
   'microsoft.documentdb/databaseaccounts': 'azure-cosmos-db',
   'microsoft.web/sites': 'app-services',
   'microsoft.web/sites#functionapp': 'function-apps',
+  'microsoft.web/sites#webapp': 'app-services',
   'microsoft.servicebus/namespaces': 'azure-service-bus',
   'microsoft.eventhub/namespaces': 'event-hubs',
   'microsoft.datafactory/factories': 'data-factories',

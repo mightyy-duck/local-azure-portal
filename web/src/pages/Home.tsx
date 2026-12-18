@@ -5,10 +5,11 @@ import { apis } from '../api'
 import { SamplesCard } from './Samples'
 import { MemoryBudgetCard } from './MemoryBudget'
 import { ServiceIcon } from '../icons'
+import { serviceLink, useServices } from '../services'
 import { Card, PageHeader, resourceLink, StatusBadge, friendlyType } from '../ui'
 
 export function Home() {
-  const catalog = useQuery({ queryKey: ['catalog'], queryFn: apis.catalog })
+  const catalog = useServices()
   const res = useQuery({ queryKey: ['resources'], queryFn: apis.resources })
   return (
     <>
@@ -20,9 +21,9 @@ export function Home() {
           <Text as="h2" size={500} weight="semibold">Services</Text>
           <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', marginTop: 8 }}>
             {catalog.data?.map(c => (
-              <Link key={c.resource_type} to="/service/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} style={{ textDecoration: 'none', color: 'inherit' }}>
+              <Link key={c.key} {...serviceLink(c)} style={{ textDecoration: 'none', color: 'inherit' }}>
                 <Card style={{ width: 150, textAlign: 'center' }}>
-                  <div><ServiceIcon type={c.resource_type} size={40} /></div>
+                  <div><ServiceIcon type={c.icon} size={40} /></div>
                   <Text>{c.title}</Text>
                 </Card>
               </Link>

@@ -9,19 +9,20 @@ import { notify } from '../events'
 import { Card, Loading, PageHeader } from '../ui'
 import { useMemoryBudget } from './MemoryBudget'
 import { ServiceIcon } from '../icons'
+import { findService, useServices } from '../services'
 
 const STEPS = ['basics', 'config', 'tags', 'review'] as const
 
 export function CreateWizard() {
   const { ns, rtype } = useParams({ from: '/create/$ns/$rtype' })
-  const { rg: presetRg } = useSearch({ from: '/create/$ns/$rtype' })
+  const { rg: presetRg, kind } = useSearch({ from: '/create/$ns/$rtype' })
   const budget = useMemoryBudget()
   const type = `${ns}/${rtype}`
   const nav = useNavigate()
   const qc = useQueryClient()
-  const catalog = useQuery({ queryKey: ['catalog'], queryFn: apis.catalog })
+  const catalog = useServices()
   const groups = useQuery({ queryKey: ['groups'], queryFn: apis.groups })
-  const item = catalog.data?.find(c => c.resource_type.toLowerCase() === type.toLowerCase())
+  const item = findService(catalog.data, type, kind)
 
   const [step, setStep] = useState<(typeof STEPS)[number]>('basics')
   const [rg, setRg] = useState(presetRg || 'default')
@@ -39,7 +40,7 @@ export function CreateWizard() {
     mutationFn: async () => {
       if (rg === '__new') await apis.putGroup(newRg)
       const tagMap = Object.fromEntries(tags.split(',').map(t => t.trim()).filter(Boolean).map(t => t.split('=').map(s => s.trim())).map(([k, v]) => [k, v ?? '']))
-      return apis.putResource(group, item!.resource_type, name, { location: 'local', tags: tagMap, properties: { ...props, ...(item!.eula ? { acceptEula: true } : {}) } })
+      return apis.putResource(group, item!.resource_type, name, { location: 'local', tags: tagMap, properties: { ...props, ...(item!.kind ? { kind: item!.kind } : {}), ...(item!.eula ? { acceptEula: true } : {}) } })
     },
     onSuccess: r => {
       qc.invalidateQueries({ queryKey: ['resources'] }); qc.invalidateQueries({ queryKey: ['groups'] })
@@ -57,7 +58,7 @@ export function CreateWizard() {
 
   return (
     <>
-      <div style={{ padding: '16px 24px 0' }}><ServiceIcon type={item.resource_type} size={40} /></div>
+      <div style={{ padding: '16px 24px 0' }}><ServiceIcon type={item.icon} size={40} /></div>
       <PageHeader title={`Create ${item.title}`} subtitle={item.description} />
       <div style={{ padding: '0 24px 24px', display: 'grid', gap: 16, maxWidth: 760 }}>
         <TabList selectedValue={step} onTabSelect={(_, d) => setStep(d.value as typeof step)}>

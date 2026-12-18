@@ -1,13 +1,12 @@
 import { useState } from 'react'
 import { Link, useSearch } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
 import { Input, Text, tokens } from '@fluentui/react-components'
-import { apis } from '../api'
+import { useServices } from '../services'
 import { Card, Loading, PageHeader } from '../ui'
 import { ServiceIcon } from '../icons'
 
 export function Marketplace() {
-  const { data, isLoading } = useQuery({ queryKey: ['catalog'], queryFn: apis.catalog })
+  const { data, isLoading } = useServices()
   const { rg } = useSearch({ from: '/create' })
   const [q, setQ] = useState('')
   if (isLoading) return <Loading />
@@ -23,9 +22,9 @@ export function Marketplace() {
             <Text as="h2" size={400} weight="semibold">{cat}</Text>
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 12, marginTop: 8 }}>
               {items.filter(i => i.category === cat).map(c => (
-                <Link key={c.resource_type} to="/create/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} search={{ rg }} style={{ textDecoration: 'none', color: 'inherit', display: 'flex' }}>
+                <Link key={c.key} to="/create/$ns/$rtype" params={{ ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }} search={{ rg, kind: c.kind ?? '' }} style={{ textDecoration: 'none', color: 'inherit', display: 'flex' }}>
                   <Card style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}><ServiceIcon type={c.resource_type} size={32} /><Text weight="semibold">{c.title}</Text></div>
+                    <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}><ServiceIcon type={c.icon} size={32} /><Text weight="semibold">{c.title}</Text></div>
                     <Text size={200} style={{ color: tokens.colorNeutralForeground3 }} block>{c.description}</Text>
                     <Text size={100} style={{ color: tokens.colorNeutralForeground3 }}>~{c.est_ram_mb} MB RAM</Text>
                   </Card>

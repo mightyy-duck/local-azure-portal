@@ -5,7 +5,7 @@ const root = createRootRoute({ component: Shell })
 
 const home = createRoute({ getParentRoute: () => root, path: '/', component: lazyRouteComponent(() => import('./pages/Home'), 'Home') })
 const create = createRoute({ getParentRoute: () => root, path: '/create', validateSearch: (s: Record<string, unknown>) => ({ rg: typeof s.rg === 'string' ? s.rg : '' }), component: lazyRouteComponent(() => import('./pages/Marketplace'), 'Marketplace') })
-const wizard = createRoute({ getParentRoute: () => root, path: '/create/$ns/$rtype', validateSearch: (s: Record<string, unknown>) => ({ rg: typeof s.rg === 'string' ? s.rg : '' }), component: lazyRouteComponent(() => import('./pages/CreateWizard'), 'CreateWizard') })
+const wizard = createRoute({ getParentRoute: () => root, path: '/create/$ns/$rtype', validateSearch: (s: Record<string, unknown>) => ({ rg: typeof s.rg === 'string' ? s.rg : '', kind: typeof s.kind === 'string' ? s.kind : '' }), component: lazyRouteComponent(() => import('./pages/CreateWizard'), 'CreateWizard') })
 const resources = createRoute({
   getParentRoute: () => root, path: '/resources',
   validateSearch: (s: Record<string, unknown>) => ({ q: typeof s.q === 'string' ? s.q : '' }),
@@ -13,7 +13,7 @@ const resources = createRoute({
 })
 const groups = createRoute({ getParentRoute: () => root, path: '/groups', component: lazyRouteComponent(() => import('./pages/Groups'), 'Groups') })
 const groupPage = createRoute({ getParentRoute: () => root, path: '/group/$rg', component: lazyRouteComponent(() => import('./pages/ResourceGroup'), 'ResourceGroup') })
-const service = createRoute({ getParentRoute: () => root, path: '/service/$ns/$rtype', component: lazyRouteComponent(() => import('./pages/ServicePage'), 'ServicePage') })
+const service = createRoute({ getParentRoute: () => root, path: '/service/$ns/$rtype', validateSearch: (s: Record<string, unknown>) => ({ kind: typeof s.kind === 'string' ? s.kind : '' }), component: lazyRouteComponent(() => import('./pages/ServicePage'), 'ServicePage') })
 const activity = createRoute({ getParentRoute: () => root, path: '/activity', component: lazyRouteComponent(() => import('./pages/Activity'), 'Activity') })
 const environment = createRoute({ getParentRoute: () => root, path: '/environment', component: lazyRouteComponent(() => import('./pages/Environment'), 'Environment') })
 const resource = createRoute({

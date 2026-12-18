@@ -4,6 +4,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Button, makeStyles, Text, tokens } from '@fluentui/react-components'
 import { History, Search, X } from 'lucide-react'
 import { apis, parseId } from './api'
+import { serviceLink, useServices } from './services'
 import { ServiceIcon } from './icons'
 import { friendlyType } from './ui'
 import { addHistory, addResource, addService, clearHistory, history, recentResources, recentServices, type RecentService } from './recents'
@@ -43,7 +44,7 @@ export function GlobalSearch() {
   const ref = useRef<HTMLInputElement>(null)
   const wrap = useRef<HTMLDivElement>(null)
   const { hist, services, resources: recent } = useRecents()
-  const catalog = useQuery({ queryKey: ['catalog'], queryFn: apis.catalog, staleTime: Infinity })
+  const catalog = useServices()
   const all = useQuery({ queryKey: ['resources'], queryFn: apis.resources, enabled: open })
   const groups = useQuery({ queryKey: ['groups'], queryFn: apis.groups, enabled: open })
 
@@ -63,11 +64,11 @@ export function GlobalSearch() {
   }, [])
 
   const serviceList: RecentService[] = [
-    ...(catalog.data ?? []).map(c => ({ to: '/service/$ns/$rtype', params: { ns: c.resource_type.split('/')[0], rtype: c.resource_type.split('/')[1] }, title: c.title, icon: c.resource_type })),
+    ...(catalog.data ?? []).map(c => { const l = serviceLink(c); return { to: l.to, params: l.params, search: l.search, title: c.title, icon: c.icon } }),
     ...PAGES,
   ]
   const term = q.trim().toLowerCase()
-  const goService = (sv: RecentService) => { addService(sv); setOpen(false); setQ(''); nav({ to: sv.to, params: sv.params } as never) }
+  const goService = (sv: RecentService) => { addService(sv); setOpen(false); setQ(''); nav({ to: sv.to, params: sv.params, search: sv.search } as never) }
   const goResource = (id: string, name: string, type: string) => {
     addResource({ id, name, type }); setOpen(false); setQ('')
     const p = parseId(id)
@@ -97,7 +98,7 @@ export function GlobalSearch() {
               <div className={s.head} style={{ marginTop: 12 }}><Text weight="semibold" size={400}>Recent services</Text></div>
               {services.length === 0 ? <Text size={200} style={{ color: tokens.colorNeutralForeground3 }}>Services you open will show up here.</Text> : (
                 <div className={s.tiles}>{services.map(sv => (
-                  <div key={sv.to + JSON.stringify(sv.params)} className={s.tile} onClick={() => goService(sv)}><ServiceIcon type={sv.icon} size={36} />{sv.title}</div>
+                  <div key={sv.to + JSON.stringify(sv.params) + JSON.stringify(sv.search)} className={s.tile} onClick={() => goService(sv)}><ServiceIcon type={sv.icon} size={36} />{sv.title}</div>
                 ))}</div>
               )}
               <div className={s.head} style={{ marginTop: 12 }}>
@@ -115,7 +116,7 @@ export function GlobalSearch() {
             <>
               <div className={s.head}><Text weight="semibold" size={400}>Services</Text></div>
               {svMatch.length === 0 && <Text size={200} style={{ color: tokens.colorNeutralForeground3 }}>No services match.</Text>}
-              {svMatch.slice(0, 6).map(sv => <div key={sv.to + JSON.stringify(sv.params)} className={s.row} onClick={() => goService(sv)}><ServiceIcon type={sv.icon} size={22} />{sv.title}</div>)}
+              {svMatch.slice(0, 6).map(sv => <div key={sv.to + JSON.stringify(sv.params) + JSON.stringify(sv.search)} className={s.row} onClick={() => goService(sv)}><ServiceIcon type={sv.icon} size={22} />{sv.title}</div>)}
               <div className={s.head} style={{ marginTop: 8 }}><Text weight="semibold" size={400}>Resources</Text></div>
               {res.length === 0 && <Text size={200} style={{ color: tokens.colorNeutralForeground3 }}>No results were found.</Text>}
               {res.map(r => (
