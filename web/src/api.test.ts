@@ -10,5 +10,6 @@ describe('resource ids', () => {
   it('builds route params', () => {
     expect(resourceLink(id).params).toEqual({ rg: 'rg1', ns: 'Microsoft.Cache', rtype: 'redis', name: 'c1' })
     expect(friendlyType('Microsoft.Cache/redis')).toBe('Redis')
+    expect(friendlyType('Microsoft.DocumentDB/databaseAccounts')).toBe('Azure Cosmos DB account')
   })
 })

@@ -36,7 +36,7 @@ export function resourceLink(id: string) {
 }
 
 const TYPE_NAMES: Record<string, string> = {
-  'microsoft.containerregistry/registries': 'Container registry', 'microsoft.web/sites': 'App Service',
+  'microsoft.containerregistry/registries': 'Container registry', 'microsoft.web/sites': 'App Service', 'microsoft.documentdb/databaseaccounts': 'Azure Cosmos DB account',
 }
 export const friendlyType = (t: string) => TYPE_NAMES[t.toLowerCase()] ?? t.split('/').pop()!.replace(/^./, c => c.toUpperCase())
 

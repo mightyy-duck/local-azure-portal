@@ -12,7 +12,7 @@ import { addHistory, addResource, addService, clearHistory, history, recentResou
 const useStyles = makeStyles({
   box: { position: 'relative', flex: 1, maxWidth: '640px', marginLeft: '12px' },
   input: { width: '100%', height: '34px', padding: '0 34px 0 36px', background: tokens.colorNeutralBackground3, color: tokens.colorNeutralForeground1, border: `1px solid ${tokens.colorNeutralStroke1}`, borderRadius: '4px', fontSize: '14px', boxSizing: 'border-box', ':focus': { outline: `2px solid ${tokens.colorBrandStroke1}` } },
-  pop: { position: 'absolute', top: '38px', left: 0, right: 0, zIndex: 50, background: tokens.colorNeutralBackground1, border: `1px solid ${tokens.colorNeutralStroke1}`, borderRadius: '4px', boxShadow: tokens.shadow16, padding: '12px 16px', maxHeight: 'calc(100vh - 80px)', overflow: 'auto' },
+  pop: { position: 'absolute', top: '38px', left: 0, right: 0, zIndex: 50, background: tokens.colorNeutralBackground1, color: tokens.colorNeutralForeground1, border: `1px solid ${tokens.colorNeutralStroke1}`, borderRadius: '4px', boxShadow: tokens.shadow16, padding: '12px 16px', maxHeight: 'calc(100vh - 80px)', overflow: 'auto' },
   row: { display: 'flex', alignItems: 'center', gap: '10px', padding: '7px 4px', cursor: 'pointer', borderRadius: '4px', ':hover': { background: tokens.colorNeutralBackground1Hover } },
   tiles: { display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' },
   tile: { display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '6px', padding: '8px 4px', cursor: 'pointer', textAlign: 'center', borderRadius: '4px', fontSize: '13px', ':hover': { background: tokens.colorNeutralBackground1Hover } },
@@ -83,7 +83,9 @@ export function GlobalSearch() {
   return (
     <div className={s.box} ref={wrap}>
       <Search size={16} style={{ position: 'absolute', left: 10, top: 9, color: tokens.colorNeutralForeground3 }} />
-      <input ref={ref} className={s.input} value={q} placeholder="Search resources, services, and docs (G+/)" aria-label="Search"
+      <input ref={ref} className={s.input} type="search" name="portal-search" role="combobox" aria-expanded={open} autoComplete="off" autoCorrect="off" spellCheck={false}
+        data-1p-ignore data-lpignore="true" data-form-type="other"
+        value={q} placeholder="Search resources, services, and docs (G+/)" aria-label="Search"
         onFocus={() => setOpen(true)} onChange={e => { setQ(e.target.value); setOpen(true) }}
         onKeyDown={e => { if (e.key === 'Enter') submit(q); if (e.key === 'Escape') { setOpen(false); ref.current?.blur() } }} />
       {q && <Button appearance="subtle" size="small" icon={<X size={14} />} aria-label="Clear search" style={{ position: 'absolute', right: 2, top: 2 }} onClick={() => { setQ(''); ref.current?.focus() }} />}
