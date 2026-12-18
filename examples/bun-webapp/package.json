@@ -1,0 +1,6 @@
+{
+  "name": "bun-notes",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@azure/cosmos": "^4.2.0" }
+}

@@ -33,12 +33,21 @@ cd web && npm install && npm run dev     # UI on :5173, proxies the API
 cargo test --workspace                   # e2e tests need Docker and pull images
 ```
 
-## Try it: run a Bun app on App Service
+## Try it: a Bun web app with a UI, on App Service, using Cosmos DB
 
-1. Create a **Container registry** and note its login server (for example `localhost:32817`).
-2. `cd examples/bun-webapp && docker build -t localhost:32817/bun/hello:v1 . && docker push localhost:32817/bun/hello:v1`
-3. Create an **App Service** with image `localhost:32817/bun/hello:v1` and port `3000`.
-4. Open the app's default domain. Change the image, port or startup command under
-   *Deployment Center*, environment variables under *Environment variables*, and watch *Log stream*.
+```
+./examples/bun-webapp/deploy.sh          # portal at http://localhost:8080
+```
+
+One command creates a Container registry, a Cosmos DB account (it asks you to accept Microsoft's
+emulator license first, or set `ACCEPT_COSMOS_EULA=1`), builds and pushes the Bun "Notes" app, creates
+an App Service from it and wires it to Cosmos DB through app settings (`COSMOS_ENDPOINT`,
+`COSMOS_KEY`, ...). It prints the app URL when the app can read and write Cosmos. Run it again after
+editing `examples/bun-webapp/index.ts` to rebuild and redeploy. Options: `PORTAL`, `COSMOS` (reuse an
+existing Cosmos account by name), `REGISTRY`, `APP`, `RG`.
+
+Apps reach Cosmos by container name on the portal's Docker network (`http://lap-default-<name>-cosmos:<port>`),
+not `localhost`, which inside a container is the app itself. Change the image, port or startup command under
+*Deployment Center*, variables under *Environment variables*, and watch *Log stream* in the portal.
 
 Not simulated: deployment slots, managed identity, sidecars, custom domains, scaling, FTPS.
