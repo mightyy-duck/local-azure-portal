@@ -25,6 +25,11 @@ docker compose up -d --build     # then open http://localhost:8080
 
 The portal needs the Docker socket to start sibling containers (it is bound to localhost only).
 
+After `git pull`, run the same command again to rebuild the portal image with the new code (your
+resources and data are kept in a Docker volume). Needs Docker running and about 4 GB of memory
+available to Docker for the Cosmos DB example; the first build and the first use of each service
+download images, so allow some time and an internet connection once.
+
 ## Develop
 
 ```
@@ -34,6 +39,9 @@ cargo test --workspace                   # e2e tests need Docker and pull images
 ```
 
 ## Try it: a Bun web app with a UI, on App Service, using Cosmos DB
+
+Prerequisites: the portal is running (see **Run** above, rebuilt after any `git pull`), plus `docker`,
+`curl` and `python3` on a Linux/macOS shell (on Windows use WSL or Git Bash).
 
 ```
 ./examples/bun-webapp/deploy.sh          # portal at http://localhost:8080
